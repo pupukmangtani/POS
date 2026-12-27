@@ -197,6 +197,53 @@ reportRoutes.get("/reports/export", requireOwner, async (c) => {
   });
 });
 
+reportRoutes.get("/reports/export-data", requireOwner, async (c) => {
+  const range = c.req.query("range") || "30d";
+  const startDate = getStartDate(range);
+
+  const { results: transactions } = await c.env.DB.prepare(
+    `SELECT t.id, t.invoice_no, t.created_at, u.name AS kasir, COALESCE(c.name, 'Umum') AS pelanggan,
+            t.payment_method, t.status, t.subtotal, t.discount, t.total, t.paid_amount,
+            (t.total - t.paid_amount) AS sisa
+     FROM transactions t
+     JOIN users u ON u.id = t.user_id
+     LEFT JOIN customers c ON c.id = t.customer_id
+     WHERE substr(t.created_at, 1, 10) >= ?
+     ORDER BY t.id DESC`
+  )
+    .bind(startDate)
+    .all<Record<string, string | number>>();
+
+  const { results: detail } = await c.env.DB.prepare(
+    `SELECT t.id AS transaction_id, t.invoice_no, t.created_at, u.name AS kasir,
+            COALESCE(c.name, 'Umum') AS pelanggan, t.payment_method, t.status,
+            t.subtotal AS transaction_subtotal, t.discount AS transaction_discount,
+            ti.product_name, p.sku, ti.unit_name, ti.qty, ti.conversion_qty,
+            ti.base_qty_deducted, ti.unit_price, ti.subtotal AS item_subtotal, ti.unit_cost
+     FROM transaction_items ti
+     JOIN transactions t ON t.id = ti.transaction_id
+     JOIN users u ON u.id = t.user_id
+     LEFT JOIN customers c ON c.id = t.customer_id
+     JOIN products p ON p.id = ti.product_id
+     WHERE substr(t.created_at, 1, 10) >= ?
+     ORDER BY t.id DESC, ti.id ASC`
+  )
+    .bind(startDate)
+    .all<Record<string, string | number>>();
+
+  const { results: expenses } = await c.env.DB.prepare(
+    `SELECT e.created_at, u.name AS kasir, e.title, e.category, e.amount, e.notes
+     FROM expenses e
+     JOIN users u ON u.id = e.user_id
+     WHERE substr(e.created_at, 1, 10) >= ?
+     ORDER BY e.id DESC`
+  )
+    .bind(startDate)
+    .all<Record<string, string | number>>();
+
+  return c.json({ range, start_date: startDate, generated_at: nowWibIso(), transactions, detail, expenses });
+});
+
 reportRoutes.get("/expenses", requireOwner, async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT e.*, u.name AS user_name

@@ -4,18 +4,26 @@ import {
   Coins,
   ShoppingBag,
   Clock,
-  Download,
   AlertTriangle,
   Award,
   ArrowDownUp,
+  FileSpreadsheet,
 } from "lucide-react";
 import { apiFetch, formatDateShort, formatQty, formatRp, getStoredToken } from "../lib/api";
+import {
+  buildReportDelimited,
+  buildReportWorkbook,
+  downloadTextFile,
+  XLSX,
+  type ReportExportData,
+} from "../lib/spreadsheet";
 import type { DashboardData } from "../types";
 
 export function DashboardPage() {
   const [range, setRange] = useState<"today" | "7d" | "30d">("7d");
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -32,18 +40,27 @@ export function DashboardPage() {
     };
   }, [range]);
 
-  async function handleExportCsv() {
-    const token = getStoredToken();
-    const res = await fetch(`/api/reports/export?range=${range}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `laporan-mangtani-${range}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  async function handleExport(format: "xlsx" | "csv" | "tsv") {
+    setExporting(true);
+    try {
+      const token = getStoredToken();
+      const res = await fetch(`/api/reports/export-data?range=${range}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error("Data laporan tidak dapat diambil.");
+      const exportData = (await res.json()) as ReportExportData;
+      const filename = `laporan-mangtani-${range}`;
+      if (format === "xlsx") {
+        const workbook = buildReportWorkbook(exportData);
+        XLSX.writeFile(workbook, `${filename}.xlsx`, { bookType: "xlsx" });
+      } else {
+        downloadTextFile(`${filename}.${format}`, buildReportDelimited(exportData, format === "tsv" ? "\t" : ","), format === "tsv" ? "text/tab-separated-values;charset=utf-8" : "text/csv;charset=utf-8");
+      }
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Gagal mengekspor laporan.");
+    } finally {
+      setExporting(false);
+    }
   }
 
   const maxOmzet = Math.max(1, ...(data?.trend.map((t) => t.omzet) ?? [1]));
@@ -80,13 +97,12 @@ export function DashboardPage() {
             ))}
           </div>
 
-          <button
-            onClick={handleExportCsv}
-            className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
-          >
-            <Download className="h-3.5 w-3.5 text-[#14532D]" />
-            Export CSV
-          </button>
+          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
+            <FileSpreadsheet className="ml-2 h-3.5 w-3.5 text-[#14532D]" />
+            <button disabled={exporting} onClick={() => handleExport("xlsx")} className="rounded-lg px-2 py-1.5 text-xs font-bold text-slate-700 hover:bg-emerald-50 disabled:opacity-50">{exporting ? "..." : "Excel"}</button>
+            <button disabled={exporting} onClick={() => handleExport("csv")} className="rounded-lg px-2 py-1.5 text-xs font-bold text-slate-700 hover:bg-emerald-50 disabled:opacity-50">CSV</button>
+            <button disabled={exporting} onClick={() => handleExport("tsv")} className="rounded-lg px-2 py-1.5 text-xs font-bold text-slate-700 hover:bg-emerald-50 disabled:opacity-50">Spreadsheet</button>
+          </div>
         </div>
       </div>
 

@@ -155,6 +155,135 @@ productRoutes.post("/products", requireOwner, async (c) => {
   return c.json({ id: productId }, 201);
 });
 
+interface BulkProductInput {
+  category_id?: number;
+  name?: string;
+  sku?: string;
+  base_unit?: string;
+  stock_base?: number;
+  min_stock_base?: number;
+  cost_price_per_base?: number;
+  image_url?: string;
+  units?: UnitInput[];
+}
+
+productRoutes.post("/products/bulk", requireOwner, async (c) => {
+  const user = c.get("user");
+  const body = await c.req.json<{ products?: BulkProductInput[] }>();
+  const input = body.products ?? [];
+
+  if (input.length === 0) return c.json({ error: "Tidak ada produk untuk diimpor." }, 400);
+  if (input.length > 100) return c.json({ error: "Maksimal 100 produk per impor." }, 400);
+
+  let products: Array<{
+    categoryId: number;
+    name: string;
+    sku: string;
+    baseUnit: string;
+    stockBase: number;
+    minStockBase: number;
+    costPrice: number;
+    imageUrl: string;
+    units: UnitInput[];
+  }>;
+  try {
+    products = input.map((raw, index) => {
+    const name = raw.name?.trim() ?? "";
+    const sku = raw.sku?.trim().toUpperCase() ?? "";
+    const categoryId = Number(raw.category_id);
+    const baseUnit = raw.base_unit?.trim() || "kg";
+    const stockBase = Number(raw.stock_base ?? 0);
+    const minStockBase = Number(raw.min_stock_base ?? 0);
+    const costPrice = Number(raw.cost_price_per_base ?? 0);
+    const units = (raw.units ?? []).filter(
+      (u) => u.unit_name?.trim() && Number(u.conversion_qty) > 0 && Number(u.sell_price) >= 0
+    );
+
+    if (!name || !sku || !categoryId || units.length === 0) {
+      throw new Error(`Baris produk ${index + 1}: nama, SKU, kategori, dan satuan jual wajib diisi.`);
+    }
+    if (![stockBase, minStockBase, costPrice].every(Number.isFinite) || stockBase < 0 || minStockBase < 0 || costPrice < 0) {
+      throw new Error(`Baris produk ${index + 1} (${sku}): angka stok, minimum, dan HPP tidak valid.`);
+    }
+      return {
+      categoryId,
+      name,
+      sku,
+      baseUnit,
+      stockBase,
+      minStockBase,
+      costPrice,
+      imageUrl: raw.image_url?.trim() ?? "",
+      units,
+      };
+    });
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : "Data impor tidak valid." }, 400);
+  }
+
+  const seen = new Set<string>();
+  for (const product of products) {
+    if (seen.has(product.sku)) return c.json({ error: `SKU ${product.sku} muncul lebih dari sekali.` }, 409);
+    seen.add(product.sku);
+    const duplicate = await c.env.DB.prepare("SELECT id FROM products WHERE UPPER(sku) = ?")
+      .bind(product.sku)
+      .first();
+    if (duplicate) return c.json({ error: `SKU ${product.sku} sudah terdaftar.` }, 409);
+    const category = await c.env.DB.prepare("SELECT id FROM categories WHERE id = ?")
+      .bind(product.categoryId)
+      .first();
+    if (!category) return c.json({ error: `Kategori pada SKU ${product.sku} tidak ditemukan.` }, 400);
+  }
+
+  const statements: D1PreparedStatement[] = [];
+  const now = nowWibIso();
+  for (const product of products) {
+    statements.push(
+      c.env.DB.prepare(
+        `INSERT INTO products (category_id, name, sku, base_unit, stock_base, min_stock_base, cost_price_per_base, image_url, is_active, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+      ).bind(
+        product.categoryId,
+        product.name,
+        product.sku,
+        product.baseUnit,
+        product.stockBase,
+        product.minStockBase,
+        product.costPrice,
+        product.imageUrl,
+        now
+      )
+    );
+  }
+
+  // Insert products first so their generated IDs are available for unit and movement rows.
+  const inserted = await c.env.DB.batch(statements);
+  const followUp: D1PreparedStatement[] = [];
+  for (let i = 0; i < products.length; i++) {
+    const productId = Number(inserted[i]?.meta.last_row_id);
+    const product = products[i];
+    for (const unit of product.units) {
+      followUp.push(
+        c.env.DB.prepare(
+          "INSERT INTO product_units (product_id, unit_name, conversion_qty, sell_price) VALUES (?, ?, ?, ?)"
+        ).bind(productId, unit.unit_name.trim(), Number(unit.conversion_qty), Number(unit.sell_price))
+      );
+    }
+    if (product.stockBase !== 0) {
+      followUp.push(
+        c.env.DB.prepare(
+          "INSERT INTO stock_movements (product_id, user_id, type, base_qty_change, notes, created_at) VALUES (?, ?, 'in', ?, ?, ?)"
+        ).bind(productId, user.sub, product.stockBase, "Stok awal dari impor massal", now)
+      );
+    }
+  }
+  for (let i = 0; i < followUp.length; i += 100) {
+    await c.env.DB.batch(followUp.slice(i, i + 100));
+  }
+
+  return c.json({ imported: products.length }, 201);
+});
+
 productRoutes.put("/products/:id", requireOwner, async (c) => {
   const id = Number(c.req.param("id"));
   const body = await c.req.json<{

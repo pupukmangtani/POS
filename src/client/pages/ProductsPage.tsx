@@ -10,8 +10,17 @@ import {
   Trash2,
   ImagePlus,
   Package,
+  FileSpreadsheet,
+  Upload,
+  ClipboardPaste,
 } from "lucide-react";
 import { apiFetch, formatDateTimeWib, formatQty, formatRp } from "../lib/api";
+import {
+  buildProductImportPayload,
+  downloadProductImportTemplate,
+  parseProductSpreadsheetFile,
+  parseProductSpreadsheetText,
+} from "../lib/spreadsheet";
 import type { Category, Product, User } from "../types";
 
 interface ProductsPageProps {
@@ -90,6 +99,13 @@ export function ProductsPage({ user }: ProductsPageProps) {
     Array<{ id: number; type: string; base_qty_change: number; notes: string; created_at: string; user_name: string }>
   >([]);
 
+  // Bulk import modal (Owner)
+  const [importOpen, setImportOpen] = useState(false);
+  const [importRows, setImportRows] = useState<Record<string, unknown>[]>([]);
+  const [importPayload, setImportPayload] = useState<ReturnType<typeof buildProductImportPayload> | null>(null);
+  const [importText, setImportText] = useState("");
+  const [importBusy, setImportBusy] = useState(false);
+
   async function load() {
     setLoading(true);
     try {
@@ -131,6 +147,42 @@ export function ProductsPage({ user }: ProductsPageProps) {
     });
     setUnitRows([{ unit_name: "Ecer 1kg", conversion_qty: "1", sell_price: "0" }]);
     setFormOpen(true);
+  }
+
+  function resetImport() {
+    setImportRows([]);
+    setImportPayload(null);
+    setImportText("");
+  }
+
+  async function previewImport(file?: File) {
+    try {
+      const rows = file ? await parseProductSpreadsheetFile(file) : await parseProductSpreadsheetText(importText);
+      const payload = buildProductImportPayload(rows, categories);
+      setImportRows(rows);
+      setImportPayload(payload);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "File spreadsheet tidak dapat dibaca.");
+    }
+  }
+
+  async function handleBulkImport() {
+    if (!importPayload || importPayload.products.length === 0) return;
+    setImportBusy(true);
+    try {
+      const res = await apiFetch<{ imported: number }>("/api/products/bulk", {
+        method: "POST",
+        body: JSON.stringify({ products: importPayload.products }),
+      });
+      alert(`${res.imported} produk berhasil diimpor.`);
+      setImportOpen(false);
+      resetImport();
+      await load();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Gagal mengimpor produk.");
+    } finally {
+      setImportBusy(false);
+    }
   }
 
   function openEditProduct(p: Product) {
@@ -246,13 +298,22 @@ export function ProductsPage({ user }: ProductsPageProps) {
           </p>
         </div>
         {isOwner && (
-          <button
-            onClick={openNewProduct}
-            className="flex min-h-[44px] items-center gap-2 rounded-xl bg-[#14532D] px-4 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-[#0D3B1E]"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Tambah Produk</span>
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => { resetImport(); setImportOpen(true); }}
+              className="flex min-h-[44px] items-center gap-2 rounded-xl border border-[#14532D]/25 bg-white px-4 py-2.5 text-sm font-bold text-[#14532D] shadow-xs hover:bg-emerald-50"
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              <span>Impor Massal</span>
+            </button>
+            <button
+              onClick={openNewProduct}
+              className="flex min-h-[44px] items-center gap-2 rounded-xl bg-[#14532D] px-4 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-[#0D3B1E]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Tambah Produk</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -394,6 +455,71 @@ export function ProductsPage({ user }: ProductsPageProps) {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Bulk product import modal (Owner) */}
+      {importOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <div>
+                <h3 className="text-base font-extrabold text-[#0D3B1E]">Impor Produk Massal</h3>
+                <p className="text-xs text-slate-500">Excel, CSV, TSV, atau tempel data dari spreadsheet.</p>
+              </div>
+              <button type="button" onClick={() => { setImportOpen(false); resetImport(); }} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="space-y-4 overflow-y-auto p-5 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#14532D] px-3.5 py-2.5 text-xs font-bold text-white hover:bg-[#0D3B1E]">
+                  <Upload className="h-4 w-4" /> Pilih File Spreadsheet
+                  <input type="file" accept=".xlsx,.xls,.csv,.tsv,text/csv" className="hidden" onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (file) await previewImport(file);
+                    e.target.value = "";
+                  }} />
+                </label>
+                <button type="button" onClick={downloadProductImportTemplate} className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                  Unduh Template CSV
+                </button>
+              </div>
+              <div>
+                <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-600"><ClipboardPaste className="h-3.5 w-3.5" /> Tempel data spreadsheet</label>
+                <textarea
+                  value={importText}
+                  onChange={(e) => setImportText(e.target.value)}
+                  placeholder="Tempel header dan baris dari Excel/Google Sheets di sini..."
+                  className="min-h-24 w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs outline-none focus:border-[#14532D]"
+                />
+                <button type="button" disabled={!importText.trim()} onClick={() => previewImport()} className="mt-2 rounded-lg border border-[#14532D]/30 px-3 py-2 text-xs font-bold text-[#14532D] disabled:opacity-40">Baca Data Tempelan</button>
+              </div>
+
+              {importPayload && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs">
+                  <p className="font-bold text-emerald-900">{importPayload.products.length} produk siap diimpor dari {importRows.length} baris.</p>
+                  <p className="mt-1 text-emerald-800">Baris dengan SKU sama digabung untuk mendukung beberapa satuan jual.</p>
+                </div>
+              )}
+              {importPayload?.errors.length ? (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                  <p className="font-bold">{importPayload.errors.length} baris perlu diperbaiki:</p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4">{importPayload.errors.slice(0, 8).map((error) => <li key={error}>{error}</li>)}</ul>
+                </div>
+              ) : null}
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full min-w-[680px] text-left text-xs">
+                  <thead className="bg-slate-50 text-[10px] uppercase text-slate-500"><tr><th className="px-3 py-2">Nama</th><th className="px-3 py-2">SKU</th><th className="px-3 py-2">Kategori</th><th className="px-3 py-2">Unit</th><th className="px-3 py-2">Harga</th></tr></thead>
+                  <tbody>{(importPayload?.products ?? []).slice(0, 8).map((product) => <tr key={product.sku} className="border-t border-slate-100"><td className="px-3 py-2 font-semibold">{product.name}</td><td className="px-3 py-2 font-mono">{product.sku}</td><td className="px-3 py-2">{categories.find((c) => c.id === product.category_id)?.name ?? product.category_id}</td><td className="px-3 py-2">{product.units.map((u) => u.unit_name).join(", ")}</td><td className="px-3 py-2">{product.units.map((u) => formatRp(u.sell_price)).join(", ")}</td></tr>)}</tbody>
+                </table>
+              </div>
+            </div>
+            <div className="flex gap-2 border-t border-slate-100 p-4">
+              <button type="button" onClick={() => { setImportOpen(false); resetImport(); }} className="min-h-[44px] flex-1 rounded-xl border border-slate-200 text-sm font-bold text-slate-600">Batal</button>
+              <button type="button" disabled={importBusy || !importPayload?.products.length || Boolean(importPayload.errors.length)} onClick={handleBulkImport} className="min-h-[44px] flex-[2] rounded-xl bg-[#14532D] text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">{importBusy ? "Mengimpor..." : `Impor ${importPayload?.products.length ?? 0} Produk`}</button>
+            </div>
+          </div>
         </div>
       )}
 
