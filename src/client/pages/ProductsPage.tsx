@@ -33,15 +33,31 @@ interface UnitFormRow {
   sell_price: string;
 }
 
-function compressImageToDataUrl(file: File, maxSize = 420): Promise<string> {
+const PRODUCT_THUMBNAIL_ASPECT = 3 / 4;
+
+function compressImageToDataUrl(file: File, maxHeight = 420): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
-        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
-        const width = Math.max(1, Math.round(img.width * scale));
-        const height = Math.max(1, Math.round(img.height * scale));
+        if (!img.width || !img.height) {
+          reject(new Error("Ukuran foto tidak valid."));
+          return;
+        }
+
+        // Crop from the center to an exact 3:4 portrait frame before resizing.
+        const sourceAspect = img.width / img.height;
+        const cropWidth = sourceAspect > PRODUCT_THUMBNAIL_ASPECT
+          ? img.height * PRODUCT_THUMBNAIL_ASPECT
+          : img.width;
+        const cropHeight = sourceAspect > PRODUCT_THUMBNAIL_ASPECT
+          ? img.height
+          : img.width / PRODUCT_THUMBNAIL_ASPECT;
+        const sourceX = Math.max(0, (img.width - cropWidth) / 2);
+        const sourceY = Math.max(0, (img.height - cropHeight) / 2);
+        const height = maxHeight;
+        const width = Math.round(height * PRODUCT_THUMBNAIL_ASPECT);
         const canvas = document.createElement("canvas");
         canvas.width = width;
         canvas.height = height;
@@ -50,7 +66,9 @@ function compressImageToDataUrl(file: File, maxSize = 420): Promise<string> {
           reject(new Error("Canvas tidak didukung."));
           return;
         }
-        ctx.drawImage(img, 0, 0, width, height);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(img, sourceX, sourceY, cropWidth, cropHeight, 0, 0, width, height);
         resolve(canvas.toDataURL("image/jpeg", 0.78));
       };
       img.onerror = () => reject(new Error("File gambar tidak valid."));
@@ -379,10 +397,10 @@ export function ProductsPage({ user }: ProductsPageProps) {
                   <img
                     src={p.image_url}
                     alt={p.name}
-                    className="mt-2.5 h-32 w-full rounded-xl border border-slate-100 object-cover"
+                    className="mt-2.5 aspect-[3/4] w-full rounded-xl border border-slate-100 object-cover"
                   />
                 ) : (
-                  <div className="mt-2.5 flex h-32 w-full items-center justify-center rounded-xl border border-slate-100 bg-gradient-to-br from-emerald-50/70 to-slate-50 text-[#14532D]/30">
+                  <div className="mt-2.5 flex aspect-[3/4] w-full items-center justify-center rounded-xl border border-slate-100 bg-gradient-to-br from-emerald-50/70 to-slate-50 text-[#14532D]/30">
                     <Package className="h-8 w-8" />
                   </div>
                 )}
@@ -589,7 +607,7 @@ export function ProductsPage({ user }: ProductsPageProps) {
                 </label>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                   {prodForm.image_url ? (
-                    <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                    <div className="relative aspect-[3/4] w-20 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
                       <img
                         src={prodForm.image_url}
                         alt="Preview"
@@ -605,7 +623,7 @@ export function ProductsPage({ user }: ProductsPageProps) {
                       </button>
                     </div>
                   ) : (
-                    <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white text-slate-400">
+                    <div className="flex aspect-[3/4] w-20 shrink-0 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white text-slate-400">
                       <ImagePlus className="h-6 w-6" />
                     </div>
                   )}

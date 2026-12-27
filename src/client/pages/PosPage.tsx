@@ -485,7 +485,7 @@ export function PosPage({ settings }: PosPageProps) {
                         <img
                           src={product.image_url}
                           alt={product.name}
-                          className="mb-2.5 h-24 w-full rounded-xl border border-slate-100 object-cover"
+                          className="mb-2.5 aspect-[3/4] w-full rounded-xl border border-slate-100 object-cover"
                         />
                       ) : (
                         <div className="mb-2.5 flex h-24 w-full items-center justify-center rounded-xl border border-slate-100 bg-gradient-to-br from-emerald-50/70 to-slate-50 text-[#14532D]/35">
