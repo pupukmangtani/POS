@@ -1,0 +1,147 @@
+export type UserRole = "owner" | "kasir";
+
+export interface User {
+  id: number;
+  name: string;
+  username: string;
+  role: UserRole;
+  is_active?: number;
+}
+
+export interface Category {
+  id: number;
+  name: string;
+}
+
+export interface ProductUnit {
+  id: number;
+  product_id: number;
+  unit_name: string;
+  conversion_qty: number;
+  sell_price: number;
+}
+
+export interface Product {
+  id: number;
+  category_id: number;
+  category_name: string;
+  name: string;
+  sku: string;
+  base_unit: string;
+  stock_base: number;
+  min_stock_base: number;
+  cost_price_per_base?: number;
+  image_url?: string;
+  is_active: number;
+  is_low_stock: boolean;
+  units: ProductUnit[];
+}
+
+export interface Customer {
+  id: number;
+  name: string;
+  phone: string;
+  address: string;
+  notes: string;
+  credit_limit: number;
+  total_debt: number;
+  overdue_count?: number;
+  nearest_due_date?: string | null;
+}
+
+export interface Transaction {
+  id: number;
+  invoice_no: string;
+  user_id: number;
+  cashier_name: string;
+  customer_id: number | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  customer_address?: string | null;
+  subtotal: number;
+  discount: number;
+  total: number;
+  paid_amount: number;
+  payment_method: "tunai" | "qris" | "transfer" | "kasbon" | "dp_kasbon";
+  status: "lunas" | "kasbon" | "void";
+  due_date: string | null;
+  notes: string;
+  created_at: string;
+}
+
+export interface TransactionItem {
+  id: number;
+  product_id: number;
+  product_name: string;
+  unit_name: string;
+  qty: number;
+  conversion_qty: number;
+  base_qty_deducted: number;
+  unit_price: number;
+  unit_cost?: number;
+  subtotal: number;
+}
+
+export interface StoreSettings {
+  store_name: string;
+  store_tagline: string;
+  store_address: string;
+  store_phone: string;
+  default_due_days: string;
+}
+
+export interface DashboardData {
+  range: string;
+  start_date: string;
+  summary: {
+    omzet: number;
+    laba_kotor: number;
+    jumlah_transaksi: number;
+    total_piutang: number;
+  };
+  cashflow: {
+    tunai: number;
+    qris_transfer: number;
+    pelunasan_kasbon: number;
+    pengeluaran: number;
+    arus_kas_bersih: number;
+  };
+  trend: Array<{ date: string; omzet: number; count: number }>;
+  top_products: Array<{
+    product_id: number;
+    product_name: string;
+    total_base_qty: number;
+    base_unit: string;
+    total_revenue: number;
+  }>;
+  low_stock: Array<{
+    id: number;
+    name: string;
+    sku: string;
+    base_unit: string;
+    stock_base: number;
+    min_stock_base: number;
+    category_name: string;
+  }>;
+  overdue_kasbon: Array<{
+    id: number;
+    invoice_no: string;
+    total: number;
+    paid_amount: number;
+    remaining: number;
+    due_date: string;
+    customer_name: string;
+    customer_phone: string;
+  }>;
+}
+
+export interface Expense {
+  id: number;
+  user_id: number;
+  user_name: string;
+  title: string;
+  category: string;
+  amount: number;
+  notes: string;
+  created_at: string;
+}

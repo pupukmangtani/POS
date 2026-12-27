@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mangtani-pos",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-26",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "assets": {
+    "not_found_handling": "single-page-application"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mangtani-db",
+      "database_id": "19e9bd28-a1df-4aff-a26a-fa6de3ab6f61",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "APP_TIMEZONE": "Asia/Jakarta",
+    "STORE_NAME": "Mangtani — Supply Farming"
+  }
+}

@@ -1,0 +1,39 @@
+import { Hono } from "hono";
+import type { AppEnv } from "./middleware/auth";
+import { authRoutes } from "./routes/auth";
+import { customerRoutes } from "./routes/customers";
+import { productRoutes } from "./routes/products";
+import { reportRoutes } from "./routes/reports";
+import { transactionRoutes } from "./routes/transactions";
+
+const app = new Hono<AppEnv>();
+
+app.use("/api/*", async (c, next) => {
+  const start = Date.now();
+  await next();
+  console.log(
+    JSON.stringify({
+      method: c.req.method,
+      path: c.req.path,
+      status: c.res.status,
+      ms: Date.now() - start,
+    })
+  );
+});
+
+app.onError((err, c) => {
+  console.error(JSON.stringify({ error: err.message, stack: err.stack }));
+  return c.json({ error: "Terjadi kesalahan pada server." }, 500);
+});
+
+app.get("/api/health", (c) => {
+  return c.json({ ok: true, service: "mangtani-pos", timezone: "Asia/Jakarta" });
+});
+
+app.route("/api/auth", authRoutes);
+app.route("/api", productRoutes);
+app.route("/api", customerRoutes);
+app.route("/api", transactionRoutes);
+app.route("/api", reportRoutes);
+
+export default app;
