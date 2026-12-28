@@ -70,9 +70,7 @@ Aplikasi ini dibangun sebagai **PWA (Progressive Web App)** yang responsif untuk
    npm run dev
    ```
 
-**Akun Demo:**
-- **Owner:** `owner` / `owner123`
-- **Kasir:** `kasir` / `kasir123`
+Akun pengguna dibuat oleh owner melalui aplikasi; password tidak dicantumkan di repo.
 
 ---
 

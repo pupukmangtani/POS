@@ -31,16 +31,6 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
     }
   }
 
-  function fillDemo(role: "owner" | "kasir") {
-    if (role === "owner") {
-      setUsername("owner");
-      setPassword("owner123");
-    } else {
-      setUsername("kasir");
-      setPassword("kasir123");
-    }
-    setError("");
-  }
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-[#F8FAFC] via-emerald-50/40 to-amber-50/40 p-4">
@@ -109,30 +99,6 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
           </button>
         </form>
 
-        {/* Quick Demo Fill */}
-        <div className="mt-6 border-t border-slate-100 pt-5">
-          <p className="mb-2.5 text-center text-xs font-medium text-slate-500">
-            Akun Demo (klik untuk isi otomatis):
-          </p>
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => fillDemo("owner")}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-left transition hover:border-[#14532D] hover:bg-emerald-50/50"
-            >
-              <span className="block text-xs font-bold text-[#14532D]">Owner</span>
-              <span className="font-mono-num block text-[11px] text-slate-500">owner / owner123</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => fillDemo("kasir")}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-left transition hover:border-[#14532D] hover:bg-emerald-50/50"
-            >
-              <span className="block text-xs font-bold text-[#14532D]">Kasir</span>
-              <span className="font-mono-num block text-[11px] text-slate-500">kasir / kasir123</span>
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   );
