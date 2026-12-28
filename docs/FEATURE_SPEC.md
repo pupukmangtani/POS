@@ -18,7 +18,7 @@
 - Owner tidak bisa membuat transaksi operasional dalam mode normal.
 - Owner bisa approve atau menolak pengajuan, mengatur pengguna dan izin cabang,
   mengatur absensi dan gaji, mengoreksi pengeluaran lama, memaksa logout,
-  mengatur produk yang tampil di website, backup, dan reset.
+  backup, dan reset.
 - Owner mempunyai Mode Pengganti untuk menggantikan kasir di satu cabang.
 - Dalam Mode Pengganti owner bisa bertransaksi, sesi cabang terkunci untuk
   akun lain, transaksi tercatat atas nama owner pengganti, dan kehadiran owner
@@ -77,7 +77,7 @@
 - Produk baru dan kategori baru perlu approval owner.
 - Nama kategori tidak boleh dobel.
 - Kategori produk bersifat global.
-- HPP hanya boleh dikirim ke akun owner, tidak ke kasir dan tidak ke website.
+- HPP hanya boleh dikirim ke akun owner dan tidak boleh dikirim ke kasir.
 
 ## Pengeluaran
 - Kategori pengeluaran minimal: pembelian stok, operasional, transport,
@@ -149,15 +149,6 @@
   dan nomor halaman.
 - Export tidak boleh memuat HPP pada laporan untuk kasir.
 
-## API website katalog
-- Website mengambil data melalui API khusus yang hanya bisa membaca.
-- API mengirim nama produk, kategori, harga jual, dan status stok per cabang.
-- Status stok adalah Tersedia, Menipis, atau Habis.
-- API tidak mengirim angka stok persis, HPP, supplier, pelanggan, atau kasbon.
-- Produk mempunyai tanda tampil di website yang diatur owner.
-- Produk baru secara bawaan tidak tampil di website.
-- Produk POS dan website disamakan memakai SKU atau kode produk.
-
 ## Pengguna, backup, reset, dan pengaturan
 - Ikon sampah pada pengguna berfungsi menonaktifkan dan mengarsipkan akun.
 - Pengguna nonaktif tidak bisa login.
@@ -184,8 +175,7 @@
 4. Mutasi antar kasir dan struk WA.
 5. Dashboard global owner dan detail cabang.
 6. Export XLSX dan PDF.
-7. API katalog dan status stok website.
-8. Nonaktifkan pengguna, backup dan reset, serta pengaturan tampilan.
+7. Nonaktifkan pengguna, backup dan reset, serta pengaturan tampilan.
 
 ## Kriteria selesai setiap tahap
 - Build berhasil.
@@ -193,5 +183,5 @@
 - Data cabang lain tidak ikut berubah.
 - Tampilan kasir diuji pada ukuran HP.
 - Tampilan owner diuji pada ukuran tablet dan laptop.
-- Tidak ada HPP yang bocor ke kasir atau API website.
+- Tidak ada HPP yang bocor ke kasir.
 - Perubahan penting tercatat di audit log.
