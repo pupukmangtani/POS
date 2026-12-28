@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Search,
   Plus,
@@ -86,6 +86,7 @@ export function ProductsPage({ user }: ProductsPageProps) {
   const [search, setSearch] = useState("");
   const [catFilter, setCatFilter] = useState<number | "all">("all");
   const [loading, setLoading] = useState(true);
+  const [showInactive, setShowInactive] = useState(isOwner);
 
   // Product Form Modal (Owner)
   const [formOpen, setFormOpen] = useState(false);
@@ -99,6 +100,7 @@ export function ProductsPage({ user }: ProductsPageProps) {
     min_stock_base: "10",
     cost_price_per_base: "0",
     image_url: "",
+    is_active: "1",
   });
   const [unitRows, setUnitRows] = useState<UnitFormRow[]>([
     { unit_name: "Ecer 1kg", conversion_qty: "1", sell_price: "0" },
@@ -124,11 +126,12 @@ export function ProductsPage({ user }: ProductsPageProps) {
   const [importText, setImportText] = useState("");
   const [importBusy, setImportBusy] = useState(false);
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
+      const productsQuery = isOwner && showInactive ? "?include_inactive=1" : "";
       const [pRes, cRes] = await Promise.all([
-        apiFetch<{ products: Product[] }>("/api/products"),
+        apiFetch<{ products: Product[] }>(`/api/products${productsQuery}`),
         apiFetch<{ categories: Category[] }>("/api/categories"),
       ]);
       setProducts(pRes.products);
@@ -136,11 +139,11 @@ export function ProductsPage({ user }: ProductsPageProps) {
     } finally {
       setLoading(false);
     }
-  }
+  }, [isOwner, showInactive]);
 
   useEffect(() => {
     load();
-  }, []);
+  }, [load]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -162,6 +165,7 @@ export function ProductsPage({ user }: ProductsPageProps) {
       min_stock_base: "10",
       cost_price_per_base: "0",
       image_url: "",
+      is_active: "1",
     });
     setUnitRows([{ unit_name: "Ecer 1kg", conversion_qty: "1", sell_price: "0" }]);
     setFormOpen(true);
@@ -214,6 +218,7 @@ export function ProductsPage({ user }: ProductsPageProps) {
       min_stock_base: String(p.min_stock_base),
       cost_price_per_base: String(p.cost_price_per_base ?? 0),
       image_url: p.image_url ?? "",
+      is_active: String(p.is_active),
     });
     setUnitRows(
       p.units.map((u) => ({
@@ -227,6 +232,16 @@ export function ProductsPage({ user }: ProductsPageProps) {
 
   async function handleSaveProduct(e: React.FormEvent) {
     e.preventDefault();
+    const productBeingEdited = products.find((product) => product.id === editingId);
+    if (
+      productBeingEdited?.is_active === 0 &&
+      Number(prodForm.is_active) === 1 &&
+      unitRows.some((unit) => Number(unit.sell_price) <= 0) &&
+      !confirm("Ada satuan jual dengan harga Rp0. Produk ini dapat terjual gratis di kasir. Tetap aktifkan?")
+    ) {
+      return;
+    }
+
     const payload = {
       category_id: Number(prodForm.category_id),
       name: prodForm.name,
@@ -236,6 +251,7 @@ export function ProductsPage({ user }: ProductsPageProps) {
       min_stock_base: Number(prodForm.min_stock_base),
       cost_price_per_base: Number(prodForm.cost_price_per_base),
       image_url: prodForm.image_url,
+      is_active: Number(prodForm.is_active),
       units: unitRows.map((u) => ({
         unit_name: u.unit_name,
         conversion_qty: Number(u.conversion_qty),
@@ -359,6 +375,16 @@ export function ProductsPage({ user }: ProductsPageProps) {
             </option>
           ))}
         </select>
+        {isOwner && (
+          <button
+            type="button"
+            aria-pressed={showInactive}
+            onClick={() => setShowInactive((value) => !value)}
+            className="min-h-[42px] rounded-xl border border-[#14532D]/25 bg-white px-3.5 text-sm font-semibold text-[#14532D] hover:bg-emerald-50"
+          >
+            {showInactive ? "Sembunyikan draft" : "Tampilkan draft"}
+          </button>
+        )}
       </div>
 
       {/* Product Cards Grid */}
@@ -380,7 +406,11 @@ export function ProductsPage({ user }: ProductsPageProps) {
                   <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
                     {p.category_name} · <span className="font-mono-num">{p.sku}</span>
                   </span>
-                  {p.is_low_stock ? (
+                  {!p.is_active ? (
+                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700">
+                      Draft nonaktif
+                    </span>
+                  ) : p.is_low_stock ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-[#E65C1C]/15 px-2 py-0.5 text-[10px] font-bold text-[#E65C1C]">
                       <AlertTriangle className="h-3 w-3" /> Stok Menipis
                     </span>
@@ -599,6 +629,25 @@ export function ProductsPage({ user }: ProductsPageProps) {
                   className="min-h-[42px] w-full rounded-xl border border-slate-200 px-3 text-sm"
                 />
               </div>
+
+              {editingId !== null && (
+                <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={prodForm.is_active === "1"}
+                    onChange={(e) =>
+                      setProdForm({ ...prodForm, is_active: e.target.checked ? "1" : "0" })
+                    }
+                    className="mt-0.5 accent-[#14532D]"
+                  />
+                  <span>
+                    <span className="block font-semibold text-slate-700">Produk aktif</span>
+                    <span className="block text-xs text-slate-500">
+                      Produk nonaktif tidak muncul di kasir.
+                    </span>
+                  </span>
+                </label>
+              )}
 
               {/* Product Image Upload / URL */}
               <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
