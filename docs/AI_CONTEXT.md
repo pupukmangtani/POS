@@ -2,7 +2,7 @@
 
 ## Cakupan dan batasan
 
-Dokumen ini merangkum kondisi repository yang ditemukan saat audit. Spesifikasi target tersedia di `docs/FEATURE_SPEC.md` dan perbandingan audit ada di `docs/AUDIT_MULTI_CABANG.md`. Nilai kredensial, token, secret, dan isi file `.env` tidak dicantumkan.
+Dokumen ini merangkum kondisi repository yang ditemukan saat audit. Spesifikasi target tersedia di `docs/FEATURE_SPEC.md`; status target Tahap 0 sampai 7 dan perbandingan kondisi proyek tercatat di `docs/AUDIT_MULTI_CABANG.md`. Nilai kredensial, token, secret, dan isi file `.env` tidak dicantumkan.
 
 ## Stack dan struktur
 
