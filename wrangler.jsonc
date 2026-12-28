@@ -17,7 +17,7 @@
     {
       "binding": "DB",
       "database_name": "mangtani-db",
-      "database_id": "19e9bd28-a1df-4aff-a26a-fa6de3ab6f61",
+      "database_id": "c114bde6-d965-493e-b2b3-4c190d1db27a",
       "migrations_dir": "migrations"
     }
   ],
