@@ -1,10 +1,10 @@
 import { Hono } from "hono";
 import { addDaysWib, invoiceDatePartWib, nowWibIso, todayWibDate } from "../lib/time";
-import { requireAuth, requireOwner, type AppEnv } from "../middleware/auth";
+import { requireAuth, requireBranch, requireOwner, type AppEnv } from "../middleware/auth";
 
 export const transactionRoutes = new Hono<AppEnv>();
 
-transactionRoutes.use("*", requireAuth);
+transactionRoutes.use("*", requireAuth, requireBranch);
 
 transactionRoutes.get("/transactions", async (c) => {
   const user = c.get("user");
@@ -12,9 +12,10 @@ transactionRoutes.get("/transactions", async (c) => {
   const status = c.req.query("status");
   const q = c.req.query("q")?.trim();
   const today = todayWibDate();
+  const branchId = c.get("branchId");
 
-  const conditions: string[] = [];
-  const params: unknown[] = [];
+  const conditions: string[] = ["t.branch_id = ?"];
+  const params: unknown[] = [branchId];
 
   if (!isOwner) {
     // Kasir only sees today's transactions
@@ -52,6 +53,7 @@ transactionRoutes.get("/transactions", async (c) => {
 
 transactionRoutes.get("/transactions/:id", async (c) => {
   const user = c.get("user");
+  const branchId = c.get("branchId");
   const isOwner = user.role === "owner";
   const id = Number(c.req.param("id"));
 
@@ -60,9 +62,9 @@ transactionRoutes.get("/transactions/:id", async (c) => {
      FROM transactions t
      JOIN users u ON u.id = t.user_id
      LEFT JOIN customers c ON c.id = t.customer_id
-     WHERE t.id = ?`
+     WHERE t.id = ? AND t.branch_id = ?`
   )
-    .bind(id)
+    .bind(id, branchId)
     .first<Record<string, unknown>>();
 
   if (!tx) return c.json({ error: "Transaksi tidak ditemukan." }, 404);
@@ -92,6 +94,7 @@ interface CheckoutItemInput {
 
 transactionRoutes.post("/transactions", async (c) => {
   const user = c.get("user");
+  const branchId = c.get("branchId");
   const body = await c.req.json<{
     customer_id?: number | null;
     items?: CheckoutItemInput[];
@@ -140,13 +143,15 @@ transactionRoutes.post("/transactions", async (c) => {
     }
 
     const row = await c.env.DB.prepare(
-      `SELECT p.id AS product_id, p.name AS product_name, p.base_unit, p.stock_base, p.cost_price_per_base,
+      `SELECT p.id AS product_id, p.name AS product_name, p.base_unit,
+              COALESCE(bi.stock_base, 0) AS stock_base, p.cost_price_per_base,
               pu.unit_name, pu.conversion_qty, pu.sell_price
        FROM products p
        JOIN product_units pu ON pu.product_id = p.id
+       LEFT JOIN branch_inventory bi ON bi.product_id = p.id AND bi.branch_id = ?
        WHERE p.id = ? AND pu.id = ? AND p.is_active = 1`
     )
-      .bind(item.product_id, item.unit_id)
+      .bind(branchId, item.product_id, item.unit_id)
       .first<{
         product_id: number;
         product_name: string;
@@ -225,9 +230,9 @@ transactionRoutes.post("/transactions", async (c) => {
 
   if (debtIncrease > 0 && customerId) {
     const customer = await c.env.DB.prepare(
-      "SELECT id, name, credit_limit, total_debt FROM customers WHERE id = ?"
+      "SELECT id, name, credit_limit, total_debt FROM customers WHERE id = ? AND branch_id = ?"
     )
-      .bind(customerId)
+      .bind(customerId, branchId)
       .first<{ id: number; name: string; credit_limit: number; total_debt: number }>();
 
     if (!customer) return c.json({ error: "Pelanggan tidak ditemukan." }, 404);
@@ -255,10 +260,11 @@ transactionRoutes.post("/transactions", async (c) => {
 
   const txRes = await c.env.DB.prepare(
     `INSERT INTO transactions
-      (invoice_no, user_id, customer_id, subtotal, discount, total, paid_amount, payment_method, status, due_date, notes, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    (branch_id, invoice_no, user_id, customer_id, subtotal, discount, total, paid_amount, payment_method, status, due_date, notes, created_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
+    branchId,
       invoiceNo,
       user.sub,
       customerId,
@@ -298,24 +304,24 @@ transactionRoutes.post("/transactions", async (c) => {
     );
 
     stmts.push(
-      c.env.DB.prepare("UPDATE products SET stock_base = stock_base - ? WHERE id = ?").bind(
-        item.base_qty_deducted,
-        item.product_id
-      )
+      c.env.DB.prepare(
+        "UPDATE branch_inventory SET stock_base = stock_base - ? WHERE branch_id = ? AND product_id = ?"
+      ).bind(item.base_qty_deducted, branchId, item.product_id)
     );
 
     stmts.push(
       c.env.DB.prepare(
-        "INSERT INTO stock_movements (product_id, user_id, type, base_qty_change, notes, created_at) VALUES (?, ?, 'sale', ?, ?, ?)"
-      ).bind(item.product_id, user.sub, -item.base_qty_deducted, `Penjualan ${invoiceNo}`, now)
+        "INSERT INTO stock_movements (branch_id, product_id, user_id, type, base_qty_change, notes, created_at) VALUES (?, ?, ?, 'sale', ?, ?, ?)"
+      ).bind(branchId, item.product_id, user.sub, -item.base_qty_deducted, `Penjualan ${invoiceNo}`, now)
     );
   }
 
   if (debtIncrease > 0 && customerId) {
     stmts.push(
-      c.env.DB.prepare("UPDATE customers SET total_debt = total_debt + ? WHERE id = ?").bind(
+      c.env.DB.prepare("UPDATE customers SET total_debt = total_debt + ? WHERE id = ? AND branch_id = ?").bind(
         debtIncrease,
-        customerId
+        customerId,
+        branchId
       )
     );
   }
@@ -337,10 +343,11 @@ transactionRoutes.post("/transactions", async (c) => {
 
 transactionRoutes.post("/transactions/:id/void", requireOwner, async (c) => {
   const user = c.get("user");
+  const branchId = c.get("branchId");
   const id = Number(c.req.param("id"));
 
-  const tx = await c.env.DB.prepare("SELECT * FROM transactions WHERE id = ?")
-    .bind(id)
+  const tx = await c.env.DB.prepare("SELECT * FROM transactions WHERE id = ? AND branch_id = ?")
+    .bind(id, branchId)
     .first<{
       id: number;
       invoice_no: string;
@@ -366,15 +373,14 @@ transactionRoutes.post("/transactions/:id/void", requireOwner, async (c) => {
 
   for (const item of items) {
     stmts.push(
-      c.env.DB.prepare("UPDATE products SET stock_base = stock_base + ? WHERE id = ?").bind(
-        item.base_qty_deducted,
-        item.product_id
-      )
+      c.env.DB.prepare(
+        "UPDATE branch_inventory SET stock_base = stock_base + ? WHERE branch_id = ? AND product_id = ?"
+      ).bind(item.base_qty_deducted, branchId, item.product_id)
     );
     stmts.push(
       c.env.DB.prepare(
-        "INSERT INTO stock_movements (product_id, user_id, type, base_qty_change, notes, created_at) VALUES (?, ?, 'void', ?, ?, ?)"
-      ).bind(item.product_id, user.sub, item.base_qty_deducted, `Void transaksi ${tx.invoice_no}`, now)
+        "INSERT INTO stock_movements (branch_id, product_id, user_id, type, base_qty_change, notes, created_at) VALUES (?, ?, ?, 'void', ?, ?, ?)"
+      ).bind(branchId, item.product_id, user.sub, item.base_qty_deducted, `Void transaksi ${tx.invoice_no}`, now)
     );
   }
 
@@ -382,9 +388,10 @@ transactionRoutes.post("/transactions/:id/void", requireOwner, async (c) => {
     const unpaid = Math.max(0, tx.total - tx.paid_amount);
     if (unpaid > 0) {
       stmts.push(
-        c.env.DB.prepare("UPDATE customers SET total_debt = MAX(0, total_debt - ?) WHERE id = ?").bind(
+        c.env.DB.prepare("UPDATE customers SET total_debt = MAX(0, total_debt - ?) WHERE id = ? AND branch_id = ?").bind(
           unpaid,
-          tx.customer_id
+          tx.customer_id,
+          branchId
         )
       );
     }

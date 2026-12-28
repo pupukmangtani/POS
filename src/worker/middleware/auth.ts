@@ -12,6 +12,7 @@ export interface AppEnv {
   Bindings: AppBindings;
   Variables: {
     user: TokenPayload;
+    branchId: number;
   };
 }
 
@@ -38,5 +39,42 @@ export const requireOwner = createMiddleware<AppEnv>(async (c, next) => {
   if (!user || user.role !== "owner") {
     return c.json({ error: "Akses ditolak. Fitur ini khusus Owner." }, 403);
   }
+  await next();
+});
+
+export const requireBranch = createMiddleware<AppEnv>(async (c, next) => {
+  const user = c.get("user");
+  let branchId: number;
+
+  if (user.role === "kasir") {
+    const assignment = await c.env.DB.prepare(
+      `SELECT u.branch_id, b.is_active
+       FROM users u
+       LEFT JOIN branches b ON b.id = u.branch_id
+       WHERE u.id = ? AND u.is_active = 1`
+    )
+      .bind(user.sub)
+      .first<{ branch_id: number | null; is_active: number | null }>();
+
+    if (!assignment || !assignment.branch_id || assignment.is_active !== 1) {
+      return c.json({ error: "Akun kasir belum ditugaskan ke cabang aktif." }, 403);
+    }
+    branchId = assignment.branch_id;
+  } else {
+    const requestedId = Number(c.req.header("X-Branch-Id"));
+    if (!Number.isSafeInteger(requestedId) || requestedId <= 0) {
+      return c.json({ error: "Pilih cabang terlebih dahulu." }, 400);
+    }
+
+    const branch = await c.env.DB.prepare(
+      "SELECT id FROM branches WHERE id = ? AND is_active = 1"
+    )
+      .bind(requestedId)
+      .first<{ id: number }>();
+    if (!branch) return c.json({ error: "Cabang tidak ditemukan atau tidak aktif." }, 404);
+    branchId = branch.id;
+  }
+
+  c.set("branchId", branchId);
   await next();
 });

@@ -6,6 +6,16 @@ export interface User {
   username: string;
   role: UserRole;
   is_active?: number;
+  branch_id?: number | null;
+  branch_name?: string | null;
+}
+
+export interface Branch {
+  id: number;
+  name: string;
+  address: string;
+  phone: string;
+  is_primary: number;
 }
 
 export interface Category {

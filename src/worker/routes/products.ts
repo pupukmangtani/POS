@@ -1,10 +1,10 @@
 import { Hono } from "hono";
 import { nowWibIso } from "../lib/time";
-import { requireAuth, requireOwner, type AppEnv } from "../middleware/auth";
+import { requireAuth, requireBranch, requireOwner, type AppEnv } from "../middleware/auth";
 
 export const productRoutes = new Hono<AppEnv>();
 
-productRoutes.use("*", requireAuth);
+productRoutes.use("*", requireAuth, requireBranch);
 
 productRoutes.get("/categories", async (c) => {
   const { results } = await c.env.DB.prepare("SELECT id, name FROM categories ORDER BY id ASC").all();
@@ -24,30 +24,35 @@ productRoutes.post("/categories", requireOwner, async (c) => {
 
 productRoutes.get("/products", async (c) => {
   const user = c.get("user");
+  const branchId = c.get("branchId");
   const isOwner = user.role === "owner";
   const includeInactive = c.req.query("include_inactive") === "1" && isOwner;
 
   const { results: products } = await c.env.DB.prepare(
     `SELECT p.id, p.category_id, c.name AS category_name, p.name, p.sku, p.base_unit,
-            p.stock_base, p.min_stock_base, p.cost_price_per_base, p.image_url, p.is_active, p.created_at
+            COALESCE(bi.stock_base, 0) AS stock_base, p.min_stock_base, p.cost_price_per_base,
+            p.image_url, p.is_active, p.created_at
      FROM products p
      JOIN categories c ON c.id = p.category_id
+     LEFT JOIN branch_inventory bi ON bi.product_id = p.id AND bi.branch_id = ?
      ${includeInactive ? "" : "WHERE p.is_active = 1"}
      ORDER BY p.name ASC`
-  ).all<{
-    id: number;
-    category_id: number;
-    category_name: string;
-    name: string;
-    sku: string;
-    base_unit: string;
-    stock_base: number;
-    min_stock_base: number;
-    cost_price_per_base: number;
-    image_url: string;
-    is_active: number;
-    created_at: string;
-  }>();
+  )
+    .bind(branchId)
+    .all<{
+      id: number;
+      category_id: number;
+      category_name: string;
+      name: string;
+      sku: string;
+      base_unit: string;
+      stock_base: number;
+      min_stock_base: number;
+      cost_price_per_base: number;
+      image_url: string;
+      is_active: number;
+      created_at: string;
+    }>();
 
   const { results: units } = await c.env.DB.prepare(
     "SELECT id, product_id, unit_name, conversion_qty, sell_price FROM product_units ORDER BY conversion_qty DESC"
@@ -95,6 +100,7 @@ interface UnitInput {
 
 productRoutes.post("/products", requireOwner, async (c) => {
   const user = c.get("user");
+  const branchId = c.get("branchId");
   const body = await c.req.json<{
     category_id?: number;
     name?: string;
@@ -128,23 +134,29 @@ productRoutes.post("/products", requireOwner, async (c) => {
 
   const res = await c.env.DB.prepare(
     `INSERT INTO products (category_id, name, sku, base_unit, stock_base, min_stock_base, cost_price_per_base, image_url, is_active, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+     VALUES (?, ?, ?, ?, 0, ?, ?, ?, 1, ?)`
   )
-    .bind(categoryId, name, sku, baseUnit, stockBase, minStockBase, costPrice, imageUrl, nowWibIso())
+    .bind(categoryId, name, sku, baseUnit, minStockBase, costPrice, imageUrl, nowWibIso())
     .run();
 
   const productId = Number(res.meta.last_row_id);
-  const stmts: D1PreparedStatement[] = units.map((u) =>
+  const stmts: D1PreparedStatement[] = [
     c.env.DB.prepare(
-      "INSERT INTO product_units (product_id, unit_name, conversion_qty, sell_price) VALUES (?, ?, ?, ?)"
-    ).bind(productId, u.unit_name.trim(), Number(u.conversion_qty), Number(u.sell_price))
-  );
+      `INSERT INTO branch_inventory (branch_id, product_id, stock_base)
+       SELECT id, ?, CASE WHEN id = ? THEN ? ELSE 0 END FROM branches WHERE is_active = 1`
+    ).bind(productId, branchId, stockBase),
+    ...units.map((u) =>
+      c.env.DB.prepare(
+        "INSERT INTO product_units (product_id, unit_name, conversion_qty, sell_price) VALUES (?, ?, ?, ?)"
+      ).bind(productId, u.unit_name.trim(), Number(u.conversion_qty), Number(u.sell_price))
+    ),
+  ];
 
   if (stockBase !== 0) {
     stmts.push(
       c.env.DB.prepare(
-        "INSERT INTO stock_movements (product_id, user_id, type, base_qty_change, notes, created_at) VALUES (?, ?, 'in', ?, ?, ?)"
-      ).bind(productId, user.sub, stockBase, "Stok awal produk baru", nowWibIso())
+        "INSERT INTO stock_movements (branch_id, product_id, user_id, type, base_qty_change, notes, created_at) VALUES (?, ?, ?, 'in', ?, ?, ?)"
+      ).bind(branchId, productId, user.sub, stockBase, "Stok awal produk baru", nowWibIso())
     );
   }
 
@@ -169,6 +181,7 @@ interface BulkProductInput {
 
 productRoutes.post("/products/bulk", requireOwner, async (c) => {
   const user = c.get("user");
+  const branchId = c.get("branchId");
   const body = await c.req.json<{ products?: BulkProductInput[] }>();
   const input = body.products ?? [];
 
@@ -241,13 +254,12 @@ productRoutes.post("/products/bulk", requireOwner, async (c) => {
     statements.push(
       c.env.DB.prepare(
         `INSERT INTO products (category_id, name, sku, base_unit, stock_base, min_stock_base, cost_price_per_base, image_url, is_active, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+         VALUES (?, ?, ?, ?, 0, ?, ?, ?, 1, ?)`
       ).bind(
         product.categoryId,
         product.name,
         product.sku,
         product.baseUnit,
-        product.stockBase,
         product.minStockBase,
         product.costPrice,
         product.imageUrl,
@@ -262,6 +274,12 @@ productRoutes.post("/products/bulk", requireOwner, async (c) => {
   for (let i = 0; i < products.length; i++) {
     const productId = Number(inserted[i]?.meta.last_row_id);
     const product = products[i];
+    followUp.push(
+      c.env.DB.prepare(
+        `INSERT INTO branch_inventory (branch_id, product_id, stock_base)
+         SELECT id, ?, CASE WHEN id = ? THEN ? ELSE 0 END FROM branches WHERE is_active = 1`
+      ).bind(productId, branchId, product.stockBase)
+    );
     for (const unit of product.units) {
       followUp.push(
         c.env.DB.prepare(
@@ -272,8 +290,8 @@ productRoutes.post("/products/bulk", requireOwner, async (c) => {
     if (product.stockBase !== 0) {
       followUp.push(
         c.env.DB.prepare(
-          "INSERT INTO stock_movements (product_id, user_id, type, base_qty_change, notes, created_at) VALUES (?, ?, 'in', ?, ?, ?)"
-        ).bind(productId, user.sub, product.stockBase, "Stok awal dari impor massal", now)
+          "INSERT INTO stock_movements (branch_id, product_id, user_id, type, base_qty_change, notes, created_at) VALUES (?, ?, ?, 'in', ?, ?, ?)"
+        ).bind(branchId, productId, user.sub, product.stockBase, "Stok awal dari impor massal", now)
       );
     }
   }
@@ -335,6 +353,7 @@ productRoutes.put("/products/:id", requireOwner, async (c) => {
 
 productRoutes.post("/products/:id/stock", requireOwner, async (c) => {
   const user = c.get("user");
+  const branchId = c.get("branchId");
   const id = Number(c.req.param("id"));
   const body = await c.req.json<{
     type?: "in" | "adjustment";
@@ -344,8 +363,13 @@ productRoutes.post("/products/:id/stock", requireOwner, async (c) => {
     notes?: string;
   }>();
 
-  const product = await c.env.DB.prepare("SELECT id, name, base_unit, stock_base FROM products WHERE id = ?")
-    .bind(id)
+  const product = await c.env.DB.prepare(
+    `SELECT p.id, p.name, p.base_unit, COALESCE(bi.stock_base, 0) AS stock_base
+     FROM products p
+     LEFT JOIN branch_inventory bi ON bi.product_id = p.id AND bi.branch_id = ?
+     WHERE p.id = ?`
+  )
+    .bind(branchId, id)
     .first<{ id: number; name: string; base_unit: string; stock_base: number }>();
 
   if (!product) return c.json({ error: "Produk tidak ditemukan." }, 404);
@@ -368,10 +392,12 @@ productRoutes.post("/products/:id/stock", requireOwner, async (c) => {
   const noteText = body.notes?.trim() || `${type === "in" ? "Kulakan masuk" : "Penyesuaian"} (${qty} ${unitLabel})`;
 
   await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE products SET stock_base = stock_base + ? WHERE id = ?").bind(baseChange, id),
     c.env.DB.prepare(
-      "INSERT INTO stock_movements (product_id, user_id, type, base_qty_change, notes, created_at) VALUES (?, ?, ?, ?, ?, ?)"
-    ).bind(id, user.sub, type, baseChange, noteText, nowWibIso()),
+      "UPDATE branch_inventory SET stock_base = stock_base + ? WHERE branch_id = ? AND product_id = ?"
+    ).bind(baseChange, branchId, id),
+    c.env.DB.prepare(
+      "INSERT INTO stock_movements (branch_id, product_id, user_id, type, base_qty_change, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    ).bind(branchId, id, user.sub, type, baseChange, noteText, nowWibIso()),
   ]);
 
   return c.json({ success: true, stock_base: nextStock });
@@ -379,15 +405,16 @@ productRoutes.post("/products/:id/stock", requireOwner, async (c) => {
 
 productRoutes.get("/products/:id/movements", async (c) => {
   const id = Number(c.req.param("id"));
+  const branchId = c.get("branchId");
   const { results } = await c.env.DB.prepare(
     `SELECT sm.id, sm.type, sm.base_qty_change, sm.notes, sm.created_at, u.name AS user_name
      FROM stock_movements sm
      JOIN users u ON u.id = sm.user_id
-     WHERE sm.product_id = ?
+     WHERE sm.product_id = ? AND sm.branch_id = ?
      ORDER BY sm.id DESC
      LIMIT 50`
   )
-    .bind(id)
+    .bind(id, branchId)
     .all();
   return c.json({ movements: results });
 });

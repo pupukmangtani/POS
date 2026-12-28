@@ -2,6 +2,7 @@ import type { StoreSettings, Transaction, TransactionItem } from "../types";
 
 const TOKEN_KEY = "mangtani_token";
 const USER_KEY = "mangtani_user";
+const BRANCH_KEY = "mangtani_branch_id";
 
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -15,6 +16,16 @@ export function setAuthStorage(token: string, user: unknown): void {
 export function clearAuthStorage(): void {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  localStorage.removeItem(BRANCH_KEY);
+}
+
+export function getStoredBranchId(): number | null {
+  const branchId = Number(localStorage.getItem(BRANCH_KEY));
+  return Number.isSafeInteger(branchId) && branchId > 0 ? branchId : null;
+}
+
+export function setStoredBranchId(branchId: number): void {
+  localStorage.setItem(BRANCH_KEY, String(branchId));
 }
 
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -26,6 +37,8 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
+  const branchId = getStoredBranchId();
+  if (branchId) headers.set("X-Branch-Id", String(branchId));
 
   const res = await fetch(path, { ...options, headers });
   if (res.status === 401 && !path.includes("/auth/login")) {

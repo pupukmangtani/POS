@@ -12,7 +12,7 @@ import {
   Menu,
   X,
 } from "lucide-react";
-import type { User } from "../types";
+import type { Branch, User } from "../types";
 
 export type NavTab =
   | "dashboard"
@@ -25,6 +25,9 @@ export type NavTab =
 
 interface LayoutProps {
   user: User;
+  branches: Branch[];
+  activeBranchId: number;
+  onBranchChange: (branchId: number) => void;
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   onLogout: () => void;
@@ -36,8 +39,18 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-export function Layout({ user, activeTab, onSelectTab, onLogout, children }: LayoutProps) {
+export function Layout({
+  user,
+  branches,
+  activeBranchId,
+  onBranchChange,
+  activeTab,
+  onSelectTab,
+  onLogout,
+  children,
+}: LayoutProps) {
   const isOwner = user.role === "owner";
+  const activeBranch = branches.find((branch) => branch.id === activeBranchId);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -104,6 +117,27 @@ export function Layout({ user, activeTab, onSelectTab, onLogout, children }: Lay
           </div>
         </div>
 
+        <div className="border-b border-white/10 px-4 py-3">
+          <label className="block text-[10px] font-semibold uppercase tracking-wider text-emerald-100/70">
+            Cabang aktif
+          </label>
+          {isOwner ? (
+            <select
+              value={activeBranchId}
+              onChange={(e) => onBranchChange(Number(e.target.value))}
+              className="mt-1.5 min-h-[38px] w-full rounded-lg border border-white/20 bg-white/10 px-2.5 text-xs font-bold text-white outline-none"
+            >
+              {branches.map((branch) => (
+                <option key={branch.id} value={branch.id} className="text-slate-900">
+                  {branch.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <p className="mt-1.5 truncate text-sm font-bold text-white">{activeBranch?.name}</p>
+          )}
+        </div>
+
         <nav className="flex-1 space-y-1 p-3">
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -154,47 +188,67 @@ export function Layout({ user, activeTab, onSelectTab, onLogout, children }: Lay
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile/Tablet Top Bar */}
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 py-3 backdrop-blur-sm lg:hidden">
-          <div className="flex items-center gap-2.5">
-            <img
-              src="/mangtani_logo.png"
-              alt="Mangtani"
-              className="h-9 w-9 rounded-full border border-slate-200 object-contain"
-            />
-            <div>
-              <span className="block text-sm font-extrabold text-[#14532D]">Mangtani POS</span>
-              <span className="block text-[11px] text-slate-500">
-                {user.name} · <span className="font-semibold uppercase text-[#14532D]">{user.role}</span>
-              </span>
+        <header className="sticky top-0 z-30 flex flex-col gap-2 border-b border-slate-200/80 bg-white/95 px-4 py-3 backdrop-blur-sm lg:hidden">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <img
+                src="/mangtani_logo.png"
+                alt="Mangtani"
+                className="h-9 w-9 rounded-full border border-slate-200 object-contain"
+              />
+              <div>
+                <span className="block text-sm font-extrabold text-[#14532D]">Mangtani POS</span>
+                <span className="block text-[11px] text-slate-500">
+                  {user.name} · <span className="font-semibold uppercase text-[#14532D]">{user.role}</span>
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {installPrompt && (
+                <button
+                  onClick={handleInstallPwa}
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#F4C414] px-2.5 py-1.5 text-xs font-bold text-[#0D3B1E] shadow-2xs"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Install
+                </button>
+              )}
+              {isOwner && (
+                <button
+                  onClick={() => onSelectTab(activeTab === "settings" ? "dashboard" : "settings")}
+                  className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"
+                  aria-label="Pengaturan"
+                >
+                  <Settings className="h-4.5 w-4.5" />
+                </button>
+              )}
+              <button
+                onClick={onLogout}
+                className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-red-50 hover:text-red-600"
+                aria-label="Keluar"
+              >
+                <LogOut className="h-4.5 w-4.5" />
+              </button>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            {installPrompt && (
-              <button
-                onClick={handleInstallPwa}
-                className="inline-flex items-center gap-1 rounded-xl bg-[#F4C414] px-2.5 py-1.5 text-xs font-bold text-[#0D3B1E] shadow-2xs"
+          <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-500">
+            Cabang
+            {isOwner ? (
+              <select
+                value={activeBranchId}
+                onChange={(e) => onBranchChange(Number(e.target.value))}
+                className="min-h-[34px] flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-800"
               >
-                <Download className="h-3.5 w-3.5" />
-                Install
-              </button>
+                {branches.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="truncate text-xs font-bold text-[#14532D]">{activeBranch?.name}</span>
             )}
-            {isOwner && (
-              <button
-                onClick={() => onSelectTab(activeTab === "settings" ? "dashboard" : "settings")}
-                className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"
-                aria-label="Pengaturan"
-              >
-                <Settings className="h-4.5 w-4.5" />
-              </button>
-            )}
-            <button
-              onClick={onLogout}
-              className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-red-50 hover:text-red-600"
-              aria-label="Keluar"
-            >
-              <LogOut className="h-4.5 w-4.5" />
-            </button>
-          </div>
+          </label>
         </header>
 
         <main className="min-w-0 flex-1 pb-24 lg:pb-0">{children}</main>

@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
-import { apiFetch, clearAuthStorage, getStoredToken } from "./lib/api";
-import type { StoreSettings, User } from "./types";
+import {
+  apiFetch,
+  clearAuthStorage,
+  getStoredBranchId,
+  getStoredToken,
+  setStoredBranchId,
+} from "./lib/api";
+import type { Branch, StoreSettings, User } from "./types";
 import { Layout, type NavTab } from "./components/Layout";
 import { LoginPage } from "./pages/LoginPage";
 import { PosPage } from "./pages/PosPage";
@@ -14,8 +20,43 @@ import { SettingsPage } from "./pages/SettingsPage";
 export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [branchReady, setBranchReady] = useState(false);
+  const [branchError, setBranchError] = useState("");
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [activeBranchId, setActiveBranchId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>("pos");
   const [settings, setSettings] = useState<Partial<StoreSettings>>({});
+
+  async function loadBranches(currentUser: User) {
+    setBranchReady(false);
+    setBranchError("");
+    try {
+      const response = await apiFetch<{ branches: Branch[] }>("/api/branches");
+      if (response.branches.length === 0) {
+        throw new Error("Tidak ada cabang aktif yang tersedia untuk akun ini.");
+      }
+
+      const savedBranchId = getStoredBranchId();
+      const selectedBranch =
+        currentUser.role === "kasir"
+          ? response.branches.find((branch) => branch.id === currentUser.branch_id)
+          : response.branches.find((branch) => branch.id === savedBranchId) ??
+            response.branches.find((branch) => branch.is_primary === 1) ??
+            response.branches[0];
+      if (!selectedBranch) {
+        throw new Error("Akun kasir belum ditugaskan ke cabang aktif.");
+      }
+
+      setBranches(response.branches);
+      setActiveBranchId(selectedBranch.id);
+      setStoredBranchId(selectedBranch.id);
+      await loadSettings();
+    } catch (error) {
+      setBranchError(error instanceof Error ? error.message : "Gagal memuat cabang.");
+    } finally {
+      setBranchReady(true);
+    }
+  }
 
   async function loadSettings() {
     try {
@@ -33,10 +74,10 @@ export function App() {
       return;
     }
     apiFetch<{ user: User }>("/api/auth/me")
-      .then((res) => {
+      .then(async (res) => {
         setUser(res.user);
         setActiveTab(res.user.role === "owner" ? "dashboard" : "pos");
-        loadSettings();
+        await loadBranches(res.user);
       })
       .catch(() => {
         clearAuthStorage();
@@ -63,28 +104,81 @@ export function App() {
         onSuccess={(loggedInUser) => {
           setUser(loggedInUser);
           setActiveTab(loggedInUser.role === "owner" ? "dashboard" : "pos");
-          loadSettings();
+          void loadBranches(loggedInUser);
         }}
       />
+    );
+  }
+
+  if (!branchReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC]">
+        <p className="text-xs font-semibold text-[#14532D]">Memuat data cabang...</p>
+      </div>
     );
   }
 
   function handleLogout() {
     clearAuthStorage();
     setUser(null);
+    setBranchReady(false);
+    setActiveBranchId(null);
+    setBranches([]);
+  }
+
+  if (branchError || activeBranchId === null) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#F8FAFC] p-6 text-center">
+        <p className="max-w-md text-sm font-semibold text-red-700">
+          {branchError || "Cabang aktif tidak tersedia."}
+        </p>
+        <button
+          onClick={handleLogout}
+          className="rounded-xl bg-[#14532D] px-4 py-2 text-sm font-bold text-white"
+        >
+          Keluar
+        </button>
+      </div>
+    );
+  }
+
+  async function refreshBranches() {
+    const response = await apiFetch<{ branches: Branch[] }>("/api/branches");
+    setBranches(response.branches);
+  }
+
+  function handleBranchChange(branchId: number) {
+    setStoredBranchId(branchId);
+    setActiveBranchId(branchId);
+    void loadSettings();
   }
 
   return (
-    <Layout user={user} activeTab={activeTab} onSelectTab={setActiveTab} onLogout={handleLogout}>
-      {activeTab === "dashboard" && user.role === "owner" && <DashboardPage />}
-      {activeTab === "pos" && <PosPage settings={settings} />}
-      {activeTab === "kasbon" && <KasbonPage user={user} settings={settings} />}
-      {activeTab === "products" && <ProductsPage user={user} />}
-      {activeTab === "transactions" && <TransactionsPage user={user} settings={settings} />}
-      {activeTab === "expenses" && user.role === "owner" && <ExpensesPage />}
-      {activeTab === "settings" && user.role === "owner" && (
-        <SettingsPage onSettingsUpdated={loadSettings} />
-      )}
+    <Layout
+      user={user}
+      branches={branches}
+      activeBranchId={activeBranchId}
+      onBranchChange={handleBranchChange}
+      activeTab={activeTab}
+      onSelectTab={setActiveTab}
+      onLogout={handleLogout}
+    >
+      <div key={activeBranchId}>
+        {activeTab === "dashboard" && user.role === "owner" && <DashboardPage />}
+        {activeTab === "pos" && <PosPage settings={settings} />}
+        {activeTab === "kasbon" && <KasbonPage user={user} settings={settings} />}
+        {activeTab === "products" && <ProductsPage user={user} />}
+        {activeTab === "transactions" && <TransactionsPage user={user} settings={settings} />}
+        {activeTab === "expenses" && user.role === "owner" && <ExpensesPage />}
+        {activeTab === "settings" && user.role === "owner" && (
+          <SettingsPage
+            branches={branches}
+            activeBranchId={activeBranchId}
+            onBranchesUpdated={refreshBranches}
+            onSettingsUpdated={loadSettings}
+          />
+        )}
+      </div>
     </Layout>
   );
 }

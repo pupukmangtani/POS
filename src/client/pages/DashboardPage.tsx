@@ -9,7 +9,7 @@ import {
   ArrowDownUp,
   FileSpreadsheet,
 } from "lucide-react";
-import { apiFetch, formatDateShort, formatQty, formatRp, getStoredToken } from "../lib/api";
+import { apiFetch, formatDateShort, formatQty, formatRp } from "../lib/api";
 import {
   buildReportDelimited,
   buildReportWorkbook,
@@ -43,12 +43,7 @@ export function DashboardPage() {
   async function handleExport(format: "xlsx" | "csv" | "tsv") {
     setExporting(true);
     try {
-      const token = getStoredToken();
-      const res = await fetch(`/api/reports/export-data?range=${range}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) throw new Error("Data laporan tidak dapat diambil.");
-      const exportData = (await res.json()) as ReportExportData;
+      const exportData = await apiFetch<ReportExportData>(`/api/reports/export-data?range=${range}`);
       const filename = `laporan-mangtani-${range}`;
       if (format === "xlsx") {
         const workbook = buildReportWorkbook(exportData);
