@@ -102,7 +102,7 @@ Pengaturan UI dibatasi untuk owner, tetapi `GET /api/settings` pada API hanya me
 - `transaction_items.unit_cost` menyimpan snapshot biaya per item. HPP dan biaya item tidak disertakan pada respons produk/detail transaksi untuk kasir.
 - Kasbon menggunakan `customers.total_debt` dan `debt_payments`; transaksi kasbon memerlukan pelanggan. Void oleh owner mengembalikan stok dan menyesuaikan utang pelanggan bila transaksi terkait kasbon.
 - Pengeluaran dibatasi ke owner.
-- Owner mode normal tidak dapat membuat transaksi operasional; `POST /api/transactions` menolaknya di backend dan UI menonaktifkan checkout. Owner Mode Pengganti dapat bertransaksi dengan konteks cabang sesi.
+- Owner mode normal tidak dapat membuat transaksi operasional; `POST /api/transactions` menolaknya di backend dan UI menonaktifkan checkout. Owner Mode Pengganti dapat bertransaksi dengan konteks cabang sesi hanya setelah kasir pada cabang tersebut ditandai tidak hadir terlebih dahulu.
 - Waktu bisnis menggunakan `Asia/Jakarta` untuk tanggal transaksi, invoice, dan filter harian.
 - Owner dapat melihat laporan dan ekspor untuk cabang aktif; tidak ditemukan laporan gabungan lintas cabang.
 - `public/sw.js` melewatkan permintaan `/api/*` tanpa cache. Jangan mengubah perilaku ini tanpa kebutuhan dan validasi khusus.
@@ -116,6 +116,7 @@ Pengaturan UI dibatasi untuk owner, tetapi `GET /api/settings` pada API hanya me
 - Client menyimpan token di penyimpanan browser, memanggil `POST /api/auth/logout` saat keluar, dan menampilkan pemberitahuan sesi berakhir setelah respons `401`.
 - Kasir memakai izin tetap atau penugasan pengganti hari ini; tanpa cabang pilihan, cabang utama digunakan. Jika cabang tidak dapat ditentukan, login mengembalikan `409` dengan `code: BRANCH_SELECTION_REQUIRED` dan daftar cabang yang ditampilkan UI untuk dipilih.
 - Owner mode normal memilih cabang aktif melalui `X-Branch-Id` yang divalidasi. Owner Mode Pengganti memakai cabang dari sesi dan tidak mempercayai header client; UI menampilkan cabang tersebut terkunci.
+- Owner Mode Pengganti hanya dapat login setelah owner mode normal menandai kasir aktif tidak hadir pada cabang dan tanggal WIB terkait. Tanpa prasyarat ketidakhadiran kasir tersebut, login Mode Pengganti ditolak. Alur absensi lebih dahulu lalu Mode Pengganti ini telah diuji di production dan berjalan sesuai persyaratan bisnis.
 - Token lama yang tidak memiliki sesi server tidak berlaku setelah backend Tahap 1A digunakan; pengguna perlu login ulang.
 
 ## Perintah lokal, build, migrasi, dan deploy
