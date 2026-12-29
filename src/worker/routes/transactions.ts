@@ -94,6 +94,12 @@ interface CheckoutItemInput {
 
 transactionRoutes.post("/transactions", async (c) => {
   const user = c.get("user");
+  if (user.role === "owner" && user.mode !== "substitute") {
+    return c.json(
+      { error: "Owner tidak dapat membuat transaksi operasional dalam mode normal. Gunakan Mode Pengganti." },
+      403
+    );
+  }
   const branchId = c.get("branchId");
   const body = await c.req.json<{
     customer_id?: number | null;

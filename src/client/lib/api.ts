@@ -3,9 +3,30 @@ import type { StoreSettings, Transaction, TransactionItem } from "../types";
 const TOKEN_KEY = "mangtani_token";
 const USER_KEY = "mangtani_user";
 const BRANCH_KEY = "mangtani_branch_id";
+const LOGIN_NOTICE_KEY = "mangtani_login_notice";
+
+export class ApiError extends Error {
+  status: number;
+  data: Record<string, unknown>;
+
+  constructor(message: string, status: number, data: Record<string, unknown> = {}) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.data = data;
+  }
+}
 
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
+}
+
+export function getLoginNotice(): string {
+  return sessionStorage.getItem(LOGIN_NOTICE_KEY) || "";
+}
+
+export function clearLoginNotice(): void {
+  sessionStorage.removeItem(LOGIN_NOTICE_KEY);
 }
 
 export function setAuthStorage(token: string, user: unknown): void {
@@ -41,15 +62,23 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   if (branchId) headers.set("X-Branch-Id", String(branchId));
 
   const res = await fetch(path, { ...options, headers });
-  if (res.status === 401 && !path.includes("/auth/login")) {
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (
+    res.status === 401 &&
+    !path.includes("/auth/login") &&
+    !path.includes("/auth/logout")
+  ) {
+    sessionStorage.setItem(
+      LOGIN_NOTICE_KEY,
+      data.error || "Sesi berakhir, silakan login kembali."
+    );
     clearAuthStorage();
     window.location.reload();
-    throw new Error("Sesi berakhir, silakan login kembali.");
+    throw new ApiError(data.error || "Sesi berakhir, silakan login kembali.", 401, data);
   }
 
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) {
-    throw new Error(data.error || `Request gagal (${res.status})`);
+    throw new ApiError(data.error || `Request gagal (${res.status})`, res.status, data);
   }
   return data;
 }
@@ -86,6 +115,20 @@ export function formatDateShort(dateStr: string): string {
     month: "short",
     year: "numeric",
   }).format(d);
+}
+
+export function getJakartaDateKey(date = new Date()): string {
+  const parts = new Map(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jakarta",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    })
+      .formatToParts(date)
+      .map((part) => [part.type, part.value])
+  );
+  return `${parts.get("year")}-${parts.get("month")}-${parts.get("day")}`;
 }
 
 export function normalizeWaPhone(phone: string): string {

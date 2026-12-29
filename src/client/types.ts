@@ -1,4 +1,5 @@
 export type UserRole = "owner" | "kasir";
+export type AuthMode = "normal" | "cashier" | "substitute";
 
 export interface User {
   id: number;
@@ -8,6 +9,8 @@ export interface User {
   is_active?: number;
   branch_id?: number | null;
   branch_name?: string | null;
+  mode?: AuthMode;
+  session_id?: string;
 }
 
 export interface Branch {
@@ -16,6 +19,62 @@ export interface Branch {
   address: string;
   phone: string;
   is_primary: number;
+}
+
+export interface BranchOption extends Branch {
+  source?: "permanent" | "substitute";
+}
+
+export interface BranchPermission {
+  branch_id: number;
+  name: string;
+  address: string;
+  phone: string;
+  is_primary: number;
+}
+
+export interface AuthSession {
+  id: string;
+  user_id: number;
+  name: string;
+  username: string;
+  role: UserRole;
+  branch_id: number | null;
+  branch_name: string | null;
+  mode: AuthMode;
+  valid_for_date: string | null;
+  started_at: string;
+}
+
+export interface CashierAbsence {
+  id: number;
+  user_id: number;
+  cashier_name: string;
+  cashier_username: string;
+  absence_date: string;
+  reason: string;
+  marked_at: string;
+  substitution_id: number | null;
+  replacement_user_id: number | null;
+  replacement_name: string | null;
+  replacement_username: string | null;
+  branch_id: number | null;
+  branch_name: string | null;
+  assigned_at: string | null;
+}
+
+export interface AuditLog {
+  id: number;
+  actor_user_id: number | null;
+  actor_username: string;
+  actor_role: UserRole;
+  action: string;
+  target_user_id: number | null;
+  target_username: string | null;
+  branch_id: number | null;
+  session_id: string | null;
+  details_json: string;
+  created_at: string;
 }
 
 export interface Category {

@@ -1,4 +1,5 @@
 const encoder = new TextEncoder();
+export const AUTH_SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
 
 function toHex(bytes: Uint8Array): string {
   return Array.from(bytes)
@@ -94,7 +95,29 @@ export interface TokenPayload {
   username: string;
   name: string;
   role: "owner" | "kasir";
+  session_id: string;
+  branch_id: number | null;
+  mode: "normal" | "cashier" | "substitute";
+  valid_for_date: string | null;
   exp: number;
+}
+
+export function jakartaDateKey(date = new Date()): string {
+  const parts = new Map(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jakarta",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    })
+      .formatToParts(date)
+      .map((part) => [part.type, part.value])
+  );
+  const year = parts.get("year");
+  const month = parts.get("month");
+  const day = parts.get("day");
+  if (!year || !month || !day) throw new Error("Gagal menentukan tanggal WIB.");
+  return `${year}-${month}-${day}`;
 }
 
 async function getHmacKey(secret: string): Promise<CryptoKey> {
@@ -107,7 +130,11 @@ async function getHmacKey(secret: string): Promise<CryptoKey> {
   );
 }
 
-export async function signJwt(payload: Omit<TokenPayload, "exp">, secret: string, ttlSeconds = 60 * 60 * 24 * 7): Promise<string> {
+export async function signJwt(
+  payload: Omit<TokenPayload, "exp">,
+  secret: string,
+  ttlSeconds = AUTH_SESSION_TTL_SECONDS
+): Promise<string> {
   const fullPayload: TokenPayload = {
     ...payload,
     exp: Math.floor(Date.now() / 1000) + ttlSeconds,
@@ -125,19 +152,50 @@ export async function verifyJwt(token: string, secret: string): Promise<TokenPay
   if (parts.length !== 3) return null;
   const [header, body, sig] = parts;
   const key = await getHmacKey(secret);
+  let signature: Uint8Array;
+  try {
+    signature = base64UrlDecode(sig);
+  } catch {
+    return null;
+  }
   const valid = await crypto.subtle.verify(
     "HMAC",
     key,
-    base64UrlDecode(sig),
+    signature,
     encoder.encode(`${header}.${body}`)
   );
   if (!valid) return null;
   try {
-    const payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(body))) as TokenPayload;
-    if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000)) {
+    const payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(body))) as Partial<TokenPayload>;
+    if (
+      !Number.isSafeInteger(payload.sub) ||
+      typeof payload.username !== "string" ||
+      typeof payload.name !== "string" ||
+      (payload.role !== "owner" && payload.role !== "kasir") ||
+      typeof payload.session_id !== "string" ||
+      !payload.session_id ||
+      (payload.branch_id !== null &&
+        (typeof payload.branch_id !== "number" ||
+          !Number.isSafeInteger(payload.branch_id) ||
+          payload.branch_id <= 0)) ||
+      (payload.mode !== "normal" && payload.mode !== "cashier" && payload.mode !== "substitute") ||
+      (payload.valid_for_date !== null &&
+        (typeof payload.valid_for_date !== "string" ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(payload.valid_for_date))) ||
+      (payload.role === "kasir" && (payload.mode !== "cashier" || payload.branch_id === null)) ||
+      (payload.role === "owner" &&
+        ((payload.mode === "normal" &&
+          (payload.branch_id !== null || payload.valid_for_date !== null)) ||
+          (payload.mode === "substitute" &&
+            (payload.branch_id === null || payload.valid_for_date === null)) ||
+          payload.mode === "cashier")) ||
+      !Number.isSafeInteger(payload.exp) ||
+      !payload.exp ||
+      payload.exp < Math.floor(Date.now() / 1000)
+    ) {
       return null;
     }
-    return payload;
+    return payload as TokenPayload;
   } catch {
     return null;
   }

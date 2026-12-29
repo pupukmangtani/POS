@@ -6,6 +6,8 @@ Audit ini membandingkan kondisi kode dan skema yang ditemukan dengan `docs/FEATU
 
 Migration `0004_temporary_pdf_catalog.sql` dan `0005_multi_branch.sql` sudah diterapkan. Jangan mengubah, menghapus, atau membuat ulang kedua migration tersebut; perubahan skema berikutnya harus memakai migration baru berurutan.
 
+Migration `0006_branch_sessions_and_audit.sql` menambah skema Tahap 1A dan telah diterapkan ke D1 lokal untuk validasi. Migration ini belum diterapkan ke database online dan tidak ada deploy pada tahap ini.
+
 ## Temuan khusus migration dan akses cabang
 
 ### Migration 0004 — katalog PDF sementara
@@ -23,12 +25,20 @@ Migration `0004_temporary_pdf_catalog.sql` dan `0005_multi_branch.sql` sudah dit
 - `users.branch_id` adalah penugasan cabang utama kasir saat ini; tidak ditemukan tabel izin banyak-cabang untuk pengguna.
 - HPP disimpan global di `products.cost_price_per_base`, bukan di `branch_inventory`. Harga satuan jual juga global di `product_units.sell_price`; `transaction_items.unit_cost` dan `unit_price` merupakan snapshot pada transaksi.
 
+### Migration 0006 — sesi, izin, absensi, pengganti, audit
+
+- `user_branch_permissions` menyimpan izin tetap per kasir dan memastikan maksimal satu cabang utama lewat unique partial index; backfill mengambil `users.branch_id` yang ada.
+- `auth_sessions` menyimpan sesi owner normal, kasir, dan owner pengganti. Unique partial indexes menegakkan maksimal satu sesi aktif per akun dan satu per cabang; sesi owner normal memakai `branch_id = NULL`.
+- `cashier_absences` menyimpan tanggal absen, dan `substitute_assignments` memberi akses kasir pengganti untuk cabang/tanggal tertentu. Tanggal akses memakai `Asia/Jakarta`.
+- `audit_logs` menyimpan tindakan sesi, izin, absensi, dan pengganti. API hanya menyediakan GET; penulisan dilakukan oleh route backend, tanpa endpoint edit/hapus.
+
 ### Validasi cabang oleh backend
 
-- Backend tidak mempercayai header `X-Branch-Id` untuk menentukan cabang kasir. Middleware mengambil `users.branch_id` dari database, memastikan pengguna aktif serta cabangnya aktif, lalu memasang ID tersebut sebagai konteks request.
-- Untuk owner, backend membaca `X-Branch-Id`, memvalidasi bahwa nilainya bilangan bulat positif dan menunjuk cabang aktif, lalu memakai cabang tersebut.
+- Kasir memakai `branch_id` dari sesi server yang valid dan middleware memeriksa izin tetap/pengganti serta status absen; header atau body client tidak mengganti konteks sesi.
+- Owner mode normal membaca `X-Branch-Id`, memvalidasi bilangan bulat positif dan cabang aktif, lalu menggunakannya sebagai konteks request.
+- Owner Mode Pengganti memakai cabang yang tertanam pada sesi server dan middleware memeriksa cabang tersebut masih aktif serta ada kasir aktif yang ditandai tidak hadir pada tanggal WIB itu.
 - Route transaksi, pelanggan, stok, laporan, dan pengeluaran menggunakan konteks cabang backend dalam query atau penulisan data.
-- Karena itu, kasir tidak dapat membuka cabang lain hanya dengan mengganti `branch_id` di request/header; akses kasir dibatasi ke satu `users.branch_id`. Owner dapat memilih cabang aktif mana pun, sesuai mekanisme yang ditemukan.
+- Karena itu, kasir tidak dapat membuka cabang lain hanya dengan mengganti `branch_id` di request/header. Owner mode normal dapat memilih cabang aktif mana pun melalui header yang divalidasi.
 
 ## Perbandingan target Tahap 0 sampai Tahap 7
 
@@ -37,10 +47,10 @@ Status menunjukkan tingkat implementasi target, bukan status migration/deploymen
 | Tahap | Target spesifikasi dan status | File terkait | Risiko utama |
 | --- | --- | --- | --- |
 | **0 — audit proyek dan AI_CONTEXT** | **Sudah ada.** Spesifikasi target, konteks proyek, dan perbandingan audit tersedia. | `docs/FEATURE_SPEC.md`, `docs/AI_CONTEXT.md`, `docs/AUDIT_MULTI_CABANG.md`. | Dokumen konteks dan audit perlu diperbarui jika spesifikasi berubah agar keputusan tahap berikutnya memakai target yang benar. |
-| **1A — backend sesi, izin, pengganti, audit** | **Sebagian.** Konteks satu cabang untuk kasir dan pemilihan cabang aktif oleh owner sudah ada. Sesi server aktif, izin tetap kasir ke banyak cabang, penguncian satu sesi per akun/cabang, kunci absen, Mode Pengganti, force logout, dan audit log tidak ditemukan. | `src/worker/middleware/auth.ts`, `src/worker/routes/auth.ts`, `src/worker/routes/branches.ts`, `src/worker/lib/auth.ts`, `src/worker/index.ts`, migration baru setelah 0005, serta route baru bila diperlukan. Migration 0004/0005 bukan target perubahan. | Peralihan dari JWT stateless ke sesi aktif dapat memutus atau menggandakan sesi; pemeriksaan hak cabang harus tetap server-side dan mencakup seluruh route. Jangan mengubah data historis atau migration yang sudah diterapkan. |
-| **1B — UI login cabang dan pengelolaan sesi/pengganti** | **Sebagian.** Owner dapat memilih cabang setelah login dan UI pengaturan dapat membuat cabang serta menugaskan satu cabang ke kasir. Pemilihan cabang saat login, izin beberapa cabang, layar sesi aktif, penandaan absen, dan penugasan pengganti tidak ditemukan. | `src/client/App.tsx`, `src/client/components/Layout.tsx`, `src/client/lib/api.ts`, `src/client/pages/LoginPage.tsx`, `src/client/pages/SettingsPage.tsx`, `src/client/types.ts`. | Nilai cabang client dapat dimanipulasi; client tidak boleh menjadi sumber otorisasi. Perubahan login juga perlu ditinjau terpisah dari detail credential. |
+| **1A — backend sesi, izin, pengganti, audit** | **Sudah ada.** Backend memakai sesi server dengan batas unik per akun/cabang, izin tetap kasir dengan cabang utama, kunci absen, penugasan pengganti tanggal WIB, Mode Pengganti, logout/force logout, serta audit log baca-saja. | `migrations/0006_branch_sessions_and_audit.sql`, `src/worker/lib/auth.ts`, `src/worker/middleware/auth.ts`, `src/worker/routes/auth.ts`, `src/worker/routes/branches.ts`, `src/worker/routes/transactions.ts`. Route baru dimount melalui `authRoutes` yang sudah terpasang di `src/worker/index.ts`. | Token lama tanpa sesi server ditolak sehingga pengguna perlu login ulang. Larangan transaksi owner normal kini juga diterapkan di backend. Migration 0006 telah divalidasi lokal saja, belum online. |
+| **1B — UI login cabang dan pengelolaan sesi/pengganti** | **Sudah ada.** Login menangani pemilihan cabang (`BRANCH_SELECTION_REQUIRED`/`BRANCH_NOT_ALLOWED`) dan Owner Mode Pengganti lewat `GET /api/auth/substitute-branches`; logout memanggil server; layout menampilkan cabang sesi terkunci; Pengaturan Owner memiliki tab Toko & Cabang, Pengguna & Izin (izin banyak cabang dan cabang utama), Sesi & Absensi (force logout, absen, pengganti), dan Audit Log baca-saja. Owner normal tidak dapat checkout POS, sedangkan owner Mode Pengganti dapat bertransaksi. | `src/client/App.tsx`, `src/client/components/Layout.tsx`, `src/client/lib/api.ts`, `src/client/pages/LoginPage.tsx`, `src/client/pages/SettingsPage.tsx`, `src/client/pages/PosPage.tsx`, `src/client/types.ts`, `src/worker/routes/auth.ts`, `src/worker/routes/transactions.ts`. | Perubahan UI belum diuji visual di perangkat nyata; verifikasi build dan alur API lokal sudah dilakukan. Migration 0006 tetap belum diterapkan online dan belum ada deploy. |
 | **1C — notifikasi, approval, audit UI** | **Belum ada.** Notifikasi, badge/bunyi, kotak approval, keputusan dengan alasan, pembatalan pengajuan, dan tampilan audit log tidak ditemukan. | `src/worker/index.ts`, route/migration baru, komponen dan halaman client baru, serta kemungkinan `src/client/components/Layout.tsx`. | Approval bersamaan dapat menggandakan perubahan stok/pengeluaran; log harus tetap tidak dapat diedit/dihapus lewat UI dan tidak boleh kehilangan jejak keputusan. |
-| **2 — absensi dan gaji** | **Belum ada.** Tabel, route, halaman, laporan kehadiran, aturan jam kerja, dan perhitungan/pembayaran gaji tidak ditemukan. | Migration, route, dan halaman baru; area `src/worker/routes/reports.ts` serta route pengeluaran yang ada untuk laporan dan pencatatan pembayaran. | Login/logout saat ini tidak membentuk sesi server yang dapat dijadikan sumber jam masuk/pulang; penyesuaian manual perlu alasan serta jejak audit. |
+| **2 — absensi dan gaji** | **Sebagian.** Penandaan tidak hadir dan penugasan pengganti tersedia di backend dan UI Pengaturan; pencatatan kehadiran dari sesi, status kehadiran lainnya, laporan, aturan jam kerja, dan gaji belum ada. | `migrations/0006_branch_sessions_and_audit.sql`, `src/worker/routes/auth.ts`, `src/worker/lib/auth.ts`, `src/client/pages/SettingsPage.tsx`; migration/route/UI laporan dan gaji berikutnya. | Sesi server sudah menjadi sumber waktu login/logout dan UI sudah memanggil logout server, tetapi perhitungan kehadiran/gaji belum diimplementasikan. |
 | **3 — pembelian stok, HPP rata-rata, harga, produk/kategori, pengeluaran** | **Sebagian.** Produk/kategori global, harga jual global, stok cabang, HPP global, input stok manual owner, dan pengeluaran owner sudah ada. Approval pembelian/penyesuaian, pengeluaran pembelian yang terhubung, HPP rata-rata tertimbang per cabang, pengajuan harga dari pusat, pengajuan produk/kategori, serta pengeluaran langsung oleh kasir tidak ditemukan. | `src/worker/routes/products.ts`, `src/worker/routes/reports.ts`, `src/client/pages/ProductsPage.tsx`, `src/client/pages/ExpensesPage.tsx`, `migrations` (migration baru). | HPP baru tidak boleh mengubah transaksi lama; `transaction_items.unit_cost` adalah snapshot. Pembelian stok harus dipisahkan dari beban operasional agar laba tidak dihitung ganda. |
 | **4 — mutasi antar-cabang** | **Belum ada.** Alur barang dalam perjalanan, penerimaan/penolakan cabang tujuan, pengembalian stok, laporan, notifikasi, dan struk mutasi tidak ditemukan. | Route dan halaman mutasi baru, `src/worker/index.ts`, area `src/worker/routes/products.ts`, komponen struk, serta migration baru. | Stok bisa hilang atau dihitung ganda selama perjalanan; HPP yang berpindah harus mengikuti aturan rata-rata tujuan dan pengirim tidak boleh menerima mutasinya sendiri. |
 | **5 — dashboard owner global** | **Sebagian.** Dashboard dan laporan owner ada, tetapi dibatasi ke cabang aktif; ringkasan semua cabang, perbandingan tren/cabang, dan pembelian stok terpisah dari pengeluaran operasional tidak ditemukan. | `src/worker/routes/reports.ts`, `src/client/pages/DashboardPage.tsx`, `src/client/components/Layout.tsx`, `src/client/lib/api.ts`. | Agregasi lintas cabang dapat menggandakan transaksi atau mencampur saldo pelanggan; batas cabang harus dihapus hanya untuk query global yang memang diotorisasi owner. |
@@ -50,14 +60,23 @@ Status menunjukkan tingkat implementasi target, bukan status migration/deploymen
 ### Aturan lintas tahap yang sudah/sebagian ada
 
 - Produk dan kategori global serta harga jual bersama antarcabang sudah sesuai dengan model spesifikasi saat ini; stok sudah dipisah di `branch_inventory`. Harga belum mempunyai proses perubahan dari pusat dengan approval.
-- Role backend owner/kasir dan perlindungan HPP pada endpoint POS sudah ada. Owner saat ini tetap dapat menggunakan POS dan membuat transaksi normal; larangan transaksi normal untuk owner yang ditetapkan spesifikasi belum diterapkan.
+- Role backend owner/kasir dan perlindungan HPP pada endpoint POS sudah ada. Owner mode normal kini ditolak membuat transaksi operasional di backend dan tombol checkout dinonaktifkan di UI; owner Mode Pengganti dapat bertransaksi dengan cabang sesi terkunci.
 - `transaction_items.unit_price` dan `unit_cost` menyimpan snapshot, tetapi perubahan HPP rata-rata per cabang belum ada.
+- Sesi server sekarang menyimpan konteks cabang kasir/pengganti dan middleware menolak sesi berakhir, akun nonaktif, absen hari ini, atau izin tanggal yang sudah habis.
 - Backup/restore, reset, dan pengaturan tampilan per akun belum ditemukan; target tersebut tercakup pada Tahap 7.
 - Prinsip mobile-first perlu divalidasi per halaman pada kriteria selesai; keberadaan layout responsif saja tidak membuktikan seluruh layar bebas overflow.
 
-## Perubahan lokal yang belum di-commit
+## Implementasi Tahap 1A dan 1B saat ini
 
-Daftar berdasarkan `git status --short` dan diff saat audit. Setiap keterangan satu kalimat menjelaskan fungsi perubahan yang ditemukan; detail perubahan login tidak dibuka karena batasan credential.
+- Migration baru `migrations/0006_branch_sessions_and_audit.sql` menambah izin cabang kasir, sesi aktif, absensi, penugasan pengganti, dan audit log; sudah diterapkan ke D1 lokal, belum online.
+- Backend: `src/worker/lib/auth.ts`, `src/worker/middleware/auth.ts`, `src/worker/routes/auth.ts`, `src/worker/routes/branches.ts`, dan `src/worker/routes/transactions.ts`; endpoint auth baru dipasang lewat `authRoutes` yang sudah dimount di `src/worker/index.ts`. `GET /api/auth/substitute-branches` publik ditambahkan untuk pilihan cabang Owner Mode Pengganti.
+- Frontend Tahap 1B: `src/client/pages/LoginPage.tsx`, `src/client/App.tsx`, `src/client/components/Layout.tsx`, `src/client/lib/api.ts`, `src/client/pages/SettingsPage.tsx`, `src/client/pages/PosPage.tsx`, dan `src/client/types.ts`.
+- `docs/AI_CONTEXT.md` dan dokumen ini diperbarui mengikuti implementasi Tahap 1B.
+- Validasi lokal: `npm run build` berhasil; alur API login cabang, izin banyak cabang, absen, pengganti, Mode Pengganti, logout/force logout, larangan transaksi owner normal, dan audit log diuji pada D1 lokal lalu data uji dibersihkan. Tidak ada deploy atau perubahan migration online.
+
+## Snapshot perubahan lokal audit sebelumnya
+
+Daftar berikut adalah snapshot audit sebelumnya dan tidak mewakili status worktree Tahap 1A saat ini. Detail perubahan login pada snapshot itu tidak dibuka karena batasan credential.
 
 ### 1. Multi cabang
 
@@ -95,8 +114,9 @@ Daftar berdasarkan `git status --short` dan diff saat audit. Setiap keterangan s
 - `tsconfig.app.tsbuildinfo` — Berubah sebagai state incremental TypeScript saat perintah build dijalankan.
 - `tsconfig.worker.tsbuildinfo` — Berubah sebagai state incremental TypeScript saat perintah build dijalankan.
 
-## Rekomendasi pengelompokan commit (belum dilakukan)
+## Rekomendasi pengelompokan commit dari audit sebelumnya
 
+Rekomendasi berikut bersifat historis dan perlu disesuaikan dengan perubahan Tahap 1A di atas.
 1. **Katalog sementara:** `migrations/0004_temporary_pdf_catalog.sql` dan `src/client/pages/ProductsPage.tsx`; pertahankan migration persis seperti yang sudah diterapkan online.
 2. **Multi-cabang:** `migrations/0005_multi_branch.sql`, `src/client/App.tsx`, `src/client/components/Layout.tsx`, `src/client/lib/api.ts`, `src/client/pages/DashboardPage.tsx`, `src/client/pages/SettingsPage.tsx`, `src/client/types.ts`, `src/worker/index.ts`, `src/worker/middleware/auth.ts`, `src/worker/routes/auth.ts`, `src/worker/routes/branches.ts`, `src/worker/routes/customers.ts`, `src/worker/routes/products.ts`, `src/worker/routes/reports.ts`, dan `src/worker/routes/transactions.ts`; migration 0005 tetap persis dan setelah 0004 dalam riwayat.
 3. **Dokumentasi:** `docs/FEATURE_SPEC.md`, `docs/AI_CONTEXT.md`, dan `docs/AUDIT_MULTI_CABANG.md`.

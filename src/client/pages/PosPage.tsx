@@ -37,9 +37,10 @@ interface CartItem {
 
 interface PosPageProps {
   settings?: Partial<StoreSettings>;
+  canCheckout?: boolean;
 }
 
-export function PosPage({ settings }: PosPageProps) {
+export function PosPage({ settings, canCheckout = true }: PosPageProps) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -158,6 +159,10 @@ export function PosPage({ settings }: PosPageProps) {
 
   async function handleCheckout() {
     setErrorMsg("");
+    if (!canCheckout) {
+      setErrorMsg("Owner tidak dapat membuat transaksi operasional dalam mode normal. Gunakan Mode Pengganti.");
+      return;
+    }
     const isKasbon = paymentMethod === "kasbon" || paymentMethod === "dp_kasbon";
     if (isKasbon && !selectedCustomerId) {
       setErrorMsg("Transaksi kasbon wajib memilih pelanggan/petani langganan.");
@@ -392,10 +397,21 @@ export function PosPage({ settings }: PosPageProps) {
 
           <button
             onClick={openPaymentModal}
-            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#14532D] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#0D3B1E]"
+            disabled={!canCheckout}
+            title={
+              canCheckout
+                ? undefined
+                : "Owner hanya dapat bertransaksi dalam Mode Pengganti."
+            }
+            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#14532D] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#0D3B1E] disabled:cursor-not-allowed disabled:opacity-50"
           >
             Bayar Sekarang
           </button>
+          {!canCheckout && (
+            <p className="mt-2 text-center text-[11px] font-medium text-amber-700">
+              Mode normal owner hanya dapat melihat POS. Login dengan Mode Pengganti untuk bertransaksi.
+            </p>
+          )}
         </div>
       )}
     </div>
@@ -423,6 +439,13 @@ export function PosPage({ settings }: PosPageProps) {
               />
             </div>
           </div>
+
+          {!canCheckout && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-800">
+              Mode normal owner tidak dapat membuat transaksi operasional. Gunakan login Owner Mode
+              Pengganti untuk melayani penjualan di cabang.
+            </div>
+          )}
 
           {/* Category Pills */}
           <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
@@ -743,7 +766,7 @@ export function PosPage({ settings }: PosPageProps) {
 
             <button
               type="button"
-              disabled={submitting}
+              disabled={submitting || !canCheckout}
               onClick={handleCheckout}
               className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-[#14532D] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#0D3B1E] disabled:opacity-60"
             >

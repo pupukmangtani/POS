@@ -37,14 +37,19 @@ export function App() {
       }
 
       const savedBranchId = getStoredBranchId();
-      const selectedBranch =
-        currentUser.role === "kasir"
-          ? response.branches.find((branch) => branch.id === currentUser.branch_id)
-          : response.branches.find((branch) => branch.id === savedBranchId) ??
-            response.branches.find((branch) => branch.is_primary === 1) ??
-            response.branches[0];
+      const sessionLocked = currentUser.role === "kasir" || currentUser.mode === "substitute";
+      const selectedBranch = sessionLocked
+        ? response.branches.find((branch) => branch.id === currentUser.branch_id) ??
+          response.branches[0]
+        : response.branches.find((branch) => branch.id === savedBranchId) ??
+          response.branches.find((branch) => branch.is_primary === 1) ??
+          response.branches[0];
       if (!selectedBranch) {
-        throw new Error("Akun kasir belum ditugaskan ke cabang aktif.");
+        throw new Error(
+          sessionLocked
+            ? "Cabang sesi tidak ditemukan atau sudah tidak aktif."
+            : "Tidak ada cabang aktif yang dapat dipilih."
+        );
       }
 
       setBranches(response.branches);
@@ -76,7 +81,9 @@ export function App() {
     apiFetch<{ user: User }>("/api/auth/me")
       .then(async (res) => {
         setUser(res.user);
-        setActiveTab(res.user.role === "owner" ? "dashboard" : "pos");
+        setActiveTab(
+          res.user.role === "owner" && res.user.mode !== "substitute" ? "dashboard" : "pos"
+        );
         await loadBranches(res.user);
       })
       .catch(() => {
@@ -103,7 +110,11 @@ export function App() {
       <LoginPage
         onSuccess={(loggedInUser) => {
           setUser(loggedInUser);
-          setActiveTab(loggedInUser.role === "owner" ? "dashboard" : "pos");
+          setActiveTab(
+            loggedInUser.role === "owner" && loggedInUser.mode !== "substitute"
+              ? "dashboard"
+              : "pos"
+          );
           void loadBranches(loggedInUser);
         }}
       />
@@ -118,12 +129,20 @@ export function App() {
     );
   }
 
-  function handleLogout() {
+  async function handleLogout() {
+    try {
+      await apiFetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // Sesi mungkin sudah berakhir; tetap bersihkan penyimpanan lokal.
+    }
     clearAuthStorage();
     setUser(null);
     setBranchReady(false);
+    setBranchError("");
     setActiveBranchId(null);
     setBranches([]);
+    setSettings({});
+    setActiveTab("pos");
   }
 
   if (branchError || activeBranchId === null) {
@@ -165,19 +184,27 @@ export function App() {
     >
       <div key={activeBranchId}>
         {activeTab === "dashboard" && user.role === "owner" && <DashboardPage />}
-        {activeTab === "pos" && <PosPage settings={settings} />}
+        {activeTab === "pos" && (
+          <PosPage
+            settings={settings}
+            canCheckout={user.role !== "owner" || user.mode === "substitute"}
+          />
+        )}
         {activeTab === "kasbon" && <KasbonPage user={user} settings={settings} />}
         {activeTab === "products" && <ProductsPage user={user} />}
         {activeTab === "transactions" && <TransactionsPage user={user} settings={settings} />}
         {activeTab === "expenses" && user.role === "owner" && <ExpensesPage />}
-        {activeTab === "settings" && user.role === "owner" && (
-          <SettingsPage
-            branches={branches}
-            activeBranchId={activeBranchId}
-            onBranchesUpdated={refreshBranches}
-            onSettingsUpdated={loadSettings}
-          />
-        )}
+        {activeTab === "settings" &&
+          user.role === "owner" &&
+          user.mode !== "substitute" && (
+            <SettingsPage
+              currentUser={user}
+              branches={branches}
+              activeBranchId={activeBranchId}
+              onBranchesUpdated={refreshBranches}
+              onSettingsUpdated={loadSettings}
+            />
+          )}
       </div>
     </Layout>
   );

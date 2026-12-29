@@ -24,12 +24,17 @@ Dokumen ini merangkum kondisi repository yang ditemukan saat audit. Spesifikasi 
 
 ## Skema database yang ditemukan
 
-Migrasi saat ini bernomor `0001` sampai `0005`. Ringkasan berikut menyorot kolom penting; detail skema tetap berada di file migrasi.
+Migrasi saat ini bernomor `0001` sampai `0006`. Ringkasan berikut menyorot kolom penting; detail skema tetap berada di file migrasi.
 
 | Tabel | Kolom/fungsi penting |
 | --- | --- |
 | `users` | `name`, `username`, `password_hash`, `role` (`owner`/`kasir`), `is_active`, `branch_id` |
 | `branches` | `name`, `address`, `phone`, `is_primary`, `is_active` |
+| `user_branch_permissions` | Izin tetap kasir per `user_id`/`branch_id`, `is_primary`, `granted_by`; migrasi mengisi cabang utama dari `users.branch_id` yang ada |
+| `auth_sessions` | `id`, `user_id`, `branch_id` nullable untuk owner normal, `mode`, `valid_for_date`, `started_at`, `ended_at`, `ended_by`, `end_reason`; indeks unik membatasi satu sesi aktif per akun dan per cabang |
+| `cashier_absences` | `user_id`, `absence_date` WIB, alasan, pemberi tanda, serta kolom pembatalan |
+| `substitute_assignments` | Absensi, `replacement_user_id`, `branch_id`, `work_date`, pemberi tugas, serta kolom pembatalan |
+| `audit_logs` | Snapshot aktor/target, action, cabang/sesi, `details_json`, dan waktu; API hanya menyediakan baca dan pencatatan internal |
 | `categories` | `name` |
 | `products` | `category_id`, `name`, `sku`, `base_unit`, `stock_base` (kolom lama), `min_stock_base`, `cost_price_per_base`, `is_active` |
 | `product_units` | `product_id`, `unit_name`, `conversion_qty`, `sell_price` |
@@ -42,19 +47,25 @@ Migrasi saat ini bernomor `0001` sampai `0005`. Ringkasan berikut menyorot kolom
 | `expenses` | pengguna, judul, kategori, jumlah, waktu, `branch_id` |
 | `store_settings` | pasangan `key`/`value` |
 
-`0005_multi_branch.sql` membuat cabang utama, menyalin stok awal ke `branch_inventory`, dan mengaitkan catatan operasional yang sudah ada ke cabang utama. `products.stock_base` masih ada, tetapi stok operasional per cabang disimpan di `branch_inventory`. Jangan menganggap harga atau katalog saat ini sudah dipisah per cabang.
+`0005_multi_branch.sql` membuat cabang utama, menyalin stok awal ke `branch_inventory`, dan mengaitkan catatan operasional yang sudah ada ke cabang utama. `0006_branch_sessions_and_audit.sql` menambah izin cabang kasir, sesi, absensi, pengganti, dan audit log. `products.stock_base` masih ada, tetapi stok operasional per cabang disimpan di `branch_inventory`. Jangan menganggap harga atau katalog saat ini sudah dipisah per cabang.
 
 ## Endpoint API dan akses
 
-Semua endpoint selain login dan health berada di bawah autentikasi, kecuali disebutkan lain. Konteks cabang digunakan untuk operasi yang menyentuh data cabang. Owner memilih cabang aktif; konteks kasir berasal dari penugasan pengguna di database.
+Semua endpoint selain login, opsi pengganti, dan health berada di bawah autentikasi, kecuali disebutkan lain. Konteks cabang digunakan untuk operasi yang menyentuh data cabang. Owner normal memilih cabang aktif; konteks kasir dan owner Mode Pengganti berasal dari sesi server.
 
 | Endpoint | Akses yang ditemukan |
 | --- | --- |
 | `GET /api/health` | Publik |
-| `POST /api/auth/login` | Publik |
-| `GET /api/auth/me` | Pengguna terautentikasi |
+| `GET /api/auth/substitute-branches` | Publik; daftar cabang aktif yang memiliki kasir absen hari ini (WIB) untuk pilihan login Owner Mode Pengganti |
+| `POST /api/auth/login` | Publik; kasir memakai izin tetap/pengganti dan cabang utama sebagai default, owner masuk mode normal kecuali meminta Mode Pengganti |
+| `POST /api/auth/logout`, `GET /api/auth/me` | Pengguna dengan sesi server aktif |
 | `GET /api/auth/users`, `POST /api/auth/users`, `PATCH /api/auth/users/:id` | Owner |
-| `GET /api/branches` | Pengguna terautentikasi; daftar dibatasi sesuai akses cabang |
+| `GET /api/auth/sessions`, `DELETE /api/auth/sessions/:id` | Owner; daftar sesi aktif dan force logout |
+| `GET /api/auth/users/:id/branch-permissions`, `PUT /api/auth/users/:id/branch-permissions` | Owner; baca/ganti izin tetap kasir dan cabang utamanya |
+| `GET /api/auth/absences`, `POST /api/auth/absences`, `DELETE /api/auth/absences/:id` | Owner; daftar, tandai, dan batalkan absen |
+| `POST /api/auth/absences/:id/substitutions`, `DELETE /api/auth/absences/:id/substitutions/:assignmentId` | Owner; tugaskan atau batalkan pengganti |
+| `GET /api/auth/audit-logs` | Owner; baca saja |
+| `GET /api/branches` | Owner mode normal melihat semua cabang aktif; kasir dan owner pengganti hanya melihat cabang sesi |
 | `POST /api/branches` | Owner |
 | `GET /api/categories` | Pengguna terautentikasi |
 | `POST /api/categories` | Owner |
@@ -72,19 +83,26 @@ Pengaturan UI dibatasi untuk owner, tetapi `GET /api/settings` pada API hanya me
 
 ## UI dan utilitas yang dapat digunakan kembali
 
-- `src/client/components/Layout.tsx`: kerangka navigasi/layout dan konteks halaman.
+- `src/client/components/Layout.tsx`: kerangka navigasi/layout dan konteks halaman; pemilih cabang hanya untuk owner normal, sedangkan sesi kasir/pengganti menampilkan cabang terkunci dan badge Mode Pengganti.
 - `src/client/components/ReceiptModal.tsx`: tampilan struk.
-- `src/client/lib/`: helper API, format angka/mata uang, waktu, dan spreadsheet yang digunakan lintas halaman.
+- `src/client/lib/`: helper API (termasuk `ApiError`), format angka/mata uang, waktu, dan spreadsheet yang digunakan lintas halaman.
 - Halaman yang ada mencakup `PosPage`, `ProductsPage`, `TransactionsPage`, `KasbonPage`, `ExpensesPage`, `DashboardPage`, `SettingsPage`, dan `LoginPage`.
+- `LoginPage`: menangani respons `BRANCH_SELECTION_REQUIRED`/`BRANCH_NOT_ALLOWED` dengan pemilihan cabang, serta alur login Owner Mode Pengganti melalui `GET /api/auth/substitute-branches`.
+- `SettingsPage`: tab Toko & Cabang, Pengguna & Izin (izin banyak cabang + cabang utama), Sesi & Absensi (force logout, tandai/batalkan absen, tugaskan/batalkan pengganti), dan Audit Log baca-saja.
+- `PosPage`: menerima `canCheckout`; owner mode normal melihat POS tanpa tombol bayar aktif, sedangkan owner Mode Pengganti dapat bertransaksi.
 
 ## Aturan bisnis yang ditemukan
 
 - Role yang didukung adalah `owner` dan `kasir`; pengguna memiliki `is_active`.
+- Izin tetap kasir dapat mencakup banyak cabang dengan tepat satu cabang utama; `users.branch_id` tetap diselaraskan sebagai cabang utama untuk kompatibilitas.
+- Penugasan pengganti kasir berlaku hanya pada tanggal absensi di zona `Asia/Jakarta`; kasir yang sedang ditandai tidak hadir ditolak saat login dan saat memakai sesi.
+- Audit login/logout, force logout, perubahan izin, absensi, pengganti, dan pembatalannya dicatat di `audit_logs`; route API tidak menyediakan edit atau hapus log.
 - Katalog produk, kategori, `product_units.sell_price`, `products.cost_price_per_base`, dan `min_stock_base` berada di tingkat global pada skema saat ini.
 - Stok cabang dicatat di `branch_inventory` dalam satuan dasar (`base_unit`). Kuantitas penjualan yang mengurangi stok adalah `qty * conversion_qty`; pergerakan dicatat di `stock_movements`.
 - `transaction_items.unit_cost` menyimpan snapshot biaya per item. HPP dan biaya item tidak disertakan pada respons produk/detail transaksi untuk kasir.
 - Kasbon menggunakan `customers.total_debt` dan `debt_payments`; transaksi kasbon memerlukan pelanggan. Void oleh owner mengembalikan stok dan menyesuaikan utang pelanggan bila transaksi terkait kasbon.
 - Pengeluaran dibatasi ke owner.
+- Owner mode normal tidak dapat membuat transaksi operasional; `POST /api/transactions` menolaknya di backend dan UI menonaktifkan checkout. Owner Mode Pengganti dapat bertransaksi dengan konteks cabang sesi.
 - Waktu bisnis menggunakan `Asia/Jakarta` untuk tanggal transaksi, invoice, dan filter harian.
 - Owner dapat melihat laporan dan ekspor untuk cabang aktif; tidak ditemukan laporan gabungan lintas cabang.
 - `public/sw.js` melewatkan permintaan `/api/*` tanpa cache. Jangan mengubah perilaku ini tanpa kebutuhan dan validasi khusus.
@@ -92,9 +110,13 @@ Pengaturan UI dibatasi untuk owner, tetapi `GET /api/settings` pada API hanya me
 ## Login dan sesi
 
 - Login menggunakan JWT HMAC-SHA256 dan verifikasi hash kata sandi PBKDF2 melalui Web Crypto API.
-- Token bersifat stateless; tidak ditemukan tabel sesi server. Client menyimpan status login/token di penyimpanan browser.
-- Pemilihan cabang aktif owner merupakan konteks client yang dikirim melalui header `X-Branch-Id`; cabang kasir ditentukan dari penugasan di database.
-- Tidak ditemukan sesi server-side yang melekat pada cabang.
+- JWT membawa `session_id`, `branch_id`, `mode`, dan tanggal bila akses terbatas tanggal; server memvalidasi sesi aktif sebelum menerima token.
+- `auth_sessions` membatasi satu sesi aktif per akun dan satu sesi aktif per cabang. Owner normal memiliki sesi dengan `branch_id` null sehingga tidak menempati cabang.
+- Logout dan force logout mengakhiri sesi sehingga token terkait ditolak middleware.
+- Client menyimpan token di penyimpanan browser, memanggil `POST /api/auth/logout` saat keluar, dan menampilkan pemberitahuan sesi berakhir setelah respons `401`.
+- Kasir memakai izin tetap atau penugasan pengganti hari ini; tanpa cabang pilihan, cabang utama digunakan. Jika cabang tidak dapat ditentukan, login mengembalikan `409` dengan `code: BRANCH_SELECTION_REQUIRED` dan daftar cabang yang ditampilkan UI untuk dipilih.
+- Owner mode normal memilih cabang aktif melalui `X-Branch-Id` yang divalidasi. Owner Mode Pengganti memakai cabang dari sesi dan tidak mempercayai header client; UI menampilkan cabang tersebut terkunci.
+- Token lama yang tidak memiliki sesi server tidak berlaku setelah backend Tahap 1A digunakan; pengguna perlu login ulang.
 
 ## Perintah lokal, build, migrasi, dan deploy
 
@@ -114,9 +136,9 @@ Tidak ditemukan script test di `package.json`. Deploy menjalankan build terlebih
 
 ## Area yang perlu dijaga
 
-- Jangan mengubah migrasi yang sudah diterapkan; tambahkan migrasi baru dengan nomor berurutan.
+- Jangan mengubah migrasi yang sudah diterapkan, khususnya `0004` dan `0005`; tambahkan migrasi baru dengan nomor berurutan.
 - Jangan memakai `products.stock_base` sebagai pengganti inventori cabang; perubahan stok cabang harus konsisten dengan `branch_inventory` dan `stock_movements`.
-- Perubahan pada route, middleware, atau helper autentikasi harus mempertahankan pembatasan role, cabang, dan penyaringan HPP.
+- Perubahan pada route, middleware, atau helper autentikasi harus mempertahankan pembatasan role, sesi, cabang, dan penyaringan HPP.
 - Perubahan pada transaksi perlu menjaga stok, kasbon, pembayaran utang, void, serta snapshot `unit_cost`.
 - Jangan mengubah `wrangler.jsonc` atau binding D1 tanpa memeriksa dampak deployment.
 - Jangan membuat service worker menyimpan respons API.

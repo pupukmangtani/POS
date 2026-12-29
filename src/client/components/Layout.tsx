@@ -50,6 +50,8 @@ export function Layout({
   children,
 }: LayoutProps) {
   const isOwner = user.role === "owner";
+  const isSubstitute = isOwner && user.mode === "substitute";
+  const canSwitchBranch = isOwner && !isSubstitute;
   const activeBranch = branches.find((branch) => branch.id === activeBranchId);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -93,7 +95,9 @@ export function Layout({
     ...(isOwner
       ? [
           { id: "expenses" as const, label: "Pengeluaran Kios", shortLabel: "Biaya", icon: Wallet },
-          { id: "settings" as const, label: "Pengaturan", shortLabel: "Atur", icon: Settings },
+          ...(!isSubstitute
+            ? [{ id: "settings" as const, label: "Pengaturan", shortLabel: "Atur", icon: Settings }]
+            : []),
         ]
       : []),
   ];
@@ -121,7 +125,7 @@ export function Layout({
           <label className="block text-[10px] font-semibold uppercase tracking-wider text-emerald-100/70">
             Cabang aktif
           </label>
-          {isOwner ? (
+          {canSwitchBranch ? (
             <select
               value={activeBranchId}
               onChange={(e) => onBranchChange(Number(e.target.value))}
@@ -134,7 +138,12 @@ export function Layout({
               ))}
             </select>
           ) : (
-            <p className="mt-1.5 truncate text-sm font-bold text-white">{activeBranch?.name}</p>
+            <div className="mt-1.5">
+              <p className="truncate text-sm font-bold text-white">{activeBranch?.name}</p>
+              <p className="mt-1 text-[10px] font-semibold text-emerald-100/70">
+                {isSubstitute ? "Mode Pengganti · sesi terkunci" : "Sesi cabang terkunci"}
+              </p>
+            </div>
           )}
         </div>
 
@@ -172,7 +181,10 @@ export function Layout({
           <div className="flex items-center justify-between rounded-xl bg-white/10 px-3 py-2.5">
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-white">{user.name}</p>
-              <p className="text-[11px] uppercase tracking-wider text-[#F4C414]">{user.role}</p>
+              <p className="text-[11px] uppercase tracking-wider text-[#F4C414]">
+                {user.role}
+                {isSubstitute ? " · Pengganti" : ""}
+              </p>
             </div>
           </div>
           <button
@@ -213,7 +225,7 @@ export function Layout({
                   Install
                 </button>
               )}
-              {isOwner && (
+              {canSwitchBranch && (
                 <button
                   onClick={() => onSelectTab(activeTab === "settings" ? "dashboard" : "settings")}
                   className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"
@@ -233,7 +245,7 @@ export function Layout({
           </div>
           <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-500">
             Cabang
-            {isOwner ? (
+            {canSwitchBranch ? (
               <select
                 value={activeBranchId}
                 onChange={(e) => onBranchChange(Number(e.target.value))}
@@ -246,7 +258,14 @@ export function Layout({
                 ))}
               </select>
             ) : (
-              <span className="truncate text-xs font-bold text-[#14532D]">{activeBranch?.name}</span>
+              <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                <span className="truncate text-xs font-bold text-[#14532D]">{activeBranch?.name}</span>
+                {isSubstitute && (
+                  <span className="shrink-0 rounded-full bg-[#F4C414]/30 px-2 py-0.5 text-[10px] font-bold text-[#7A5B00]">
+                    Mode Pengganti
+                  </span>
+                )}
+              </span>
             )}
           </label>
         </header>

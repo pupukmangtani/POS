@@ -7,7 +7,7 @@ branchRoutes.use("*", requireAuth);
 
 branchRoutes.get("/branches", async (c) => {
   const user = c.get("user");
-  if (user.role === "owner") {
+  if (user.role === "owner" && user.mode === "normal") {
     const { results } = await c.env.DB.prepare(
       `SELECT id, name, address, phone, is_primary
        FROM branches WHERE is_active = 1 ORDER BY is_primary DESC, name ASC`
@@ -16,12 +16,11 @@ branchRoutes.get("/branches", async (c) => {
   }
 
   const { results } = await c.env.DB.prepare(
-    `SELECT b.id, b.name, b.address, b.phone, b.is_primary
-     FROM users u
-     JOIN branches b ON b.id = u.branch_id
-     WHERE u.id = ? AND u.is_active = 1 AND b.is_active = 1`
+    `SELECT id, name, address, phone, is_primary
+     FROM branches
+     WHERE id = ? AND is_active = 1`
   )
-    .bind(user.sub)
+    .bind(user.branch_id)
     .all();
   return c.json({ branches: results });
 });
