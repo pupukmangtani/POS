@@ -16,6 +16,7 @@ import {
   Building2,
   Plus,
   X,
+  CalendarCheck,
 } from "lucide-react";
 import {
   apiFetch,
@@ -39,6 +40,7 @@ interface SettingsPageProps {
   activeBranchId: number;
   onBranchesUpdated: () => Promise<void>;
   onSettingsUpdated: () => void;
+  onOpenAttendance?: () => void;
 }
 
 type SettingsTab = "store" | "users" | "sessions" | "audit";
@@ -113,6 +115,7 @@ export function SettingsPage({
   activeBranchId,
   onBranchesUpdated,
   onSettingsUpdated,
+  onOpenAttendance,
 }: SettingsPageProps) {
   const [tab, setTab] = useState<SettingsTab>("store");
   const [feedback, setFeedback] = useState<{ kind: "success" | "error"; text: string } | null>(
@@ -1137,14 +1140,29 @@ export function SettingsPage({
           </section>
 
           <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs sm:p-5">
-            <h2 className="mb-1 flex items-center gap-2 text-sm font-bold text-slate-900">
-              <CalendarOff className="h-4 w-4 text-[#14532D]" /> Absensi & Pengganti Kasir
-            </h2>
-            <p className="mb-4 text-[11px] leading-relaxed text-slate-500">
-              Tandai kasir tidak hadir pada tanggal tertentu, lalu tugaskan kasir pengganti untuk
-              cabang yang menjadi izin kasir yang absen. Penandaan hari ini langsung mengakhiri sesi
-              kasir tersebut.
-            </p>
+            <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h2 className="mb-1 flex items-center gap-2 text-sm font-bold text-slate-900">
+                  <CalendarOff className="h-4 w-4 text-[#14532D]" /> Absensi & Pengganti Kasir
+                </h2>
+                <p className="text-[11px] leading-relaxed text-slate-500">
+                  Tandai kasir tidak hadir pada tanggal tertentu, lalu tugaskan kasir pengganti
+                  untuk cabang yang menjadi izin kasir yang absen. Penandaan hari ini langsung
+                  mengakhiri sesi kasir tersebut. Laporan kehadiran lengkap dan pengaturan jam
+                  kerja ada di halaman Absensi.
+                </p>
+              </div>
+              {onOpenAttendance && (
+                <button
+                  type="button"
+                  onClick={onOpenAttendance}
+                  className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 self-start rounded-xl border border-[#14532D]/25 bg-white px-3 text-[11px] font-bold text-[#14532D] hover:bg-emerald-50"
+                >
+                  <CalendarCheck className="h-3.5 w-3.5" />
+                  Buka Halaman Absensi
+                </button>
+              )}
+            </div>
 
             <form
               onSubmit={handleCreateAbsence}

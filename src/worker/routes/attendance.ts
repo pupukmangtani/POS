@@ -279,10 +279,44 @@ attendanceRoutes.get("/days/:id", requireOwner, async (c) => {
             s.counted_for_attendance, s.created_at, s.updated_at
      FROM attendance_sessions s
      LEFT JOIN branches b ON b.id = s.branch_id
-     WHERE s.user_id = ? AND s.work_date = ?
+     WHERE s.work_date = ?
+       AND (
+         (s.mode = 'cashier' AND s.user_id = ?)
+         OR (
+           s.mode = 'owner_substitute'
+           AND (
+             EXISTS (
+               SELECT 1
+               FROM attendance_sessions cashier_session
+               WHERE cashier_session.user_id = ?
+                 AND cashier_session.work_date = ?
+                 AND cashier_session.mode = 'cashier'
+                 AND cashier_session.counted_for_attendance = 1
+                 AND cashier_session.branch_id = s.branch_id
+             )
+             OR EXISTS (
+               SELECT 1
+               FROM cashier_absences a
+               JOIN substitute_assignments sa ON sa.absence_id = a.id
+               WHERE a.user_id = ?
+                 AND a.absence_date = ?
+                 AND sa.work_date = ?
+                 AND sa.branch_id = s.branch_id
+             )
+           )
+         )
+       )
      ORDER BY s.started_at ASC, s.id ASC`
   )
-    .bind(day.user_id, day.work_date)
+    .bind(
+      day.work_date,
+      day.user_id,
+      day.user_id,
+      day.work_date,
+      day.user_id,
+      day.work_date,
+      day.work_date
+    )
     .all();
 
   const { results: edits } = await c.env.DB.prepare(

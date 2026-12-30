@@ -12,6 +12,8 @@ import {
   Menu,
   X,
   ClipboardCheck,
+  CalendarCheck,
+  CalendarDays,
 } from "lucide-react";
 import type { Branch, User } from "../types";
 import { NotificationBell } from "./NotificationBell";
@@ -24,6 +26,8 @@ export type NavTab =
   | "transactions"
   | "expenses"
   | "approvals"
+  | "attendance"
+  | "my-attendance"
   | "settings";
 
 interface LayoutProps {
@@ -103,6 +107,16 @@ export function Layout({
       shortLabel: "Approval",
       icon: ClipboardCheck,
     },
+    ...(isOwner && !isSubstitute
+      ? [
+          {
+            id: "attendance" as const,
+            label: "Absensi",
+            shortLabel: "Absensi",
+            icon: CalendarCheck,
+          },
+        ]
+      : []),
     ...(isOwner
       ? [
           { id: "expenses" as const, label: "Pengeluaran Kios", shortLabel: "Biaya", icon: Wallet },
@@ -110,7 +124,14 @@ export function Layout({
             ? [{ id: "settings" as const, label: "Pengaturan", shortLabel: "Atur", icon: Settings }]
             : []),
         ]
-      : []),
+      : [
+          {
+            id: "my-attendance" as const,
+            label: "Absensi Saya",
+            shortLabel: "Absensi",
+            icon: CalendarDays,
+          },
+        ]),
   ];
 
   // Mobile bottom nav shows up to 4 primary items + "Menu" drawer for Owner (or all 4 for Kasir)
@@ -322,7 +343,9 @@ export function Layout({
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-medium transition sm:px-2.5 sm:text-[11px] ${
-                ["transactions", "approvals", "expenses", "settings"].includes(activeTab)
+                ["transactions", "approvals", "attendance", "expenses", "settings"].includes(
+                  activeTab
+                )
                   ? "bg-[#14532D]/10 font-bold text-[#14532D]"
                   : "text-slate-500"
               }`}

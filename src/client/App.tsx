@@ -16,6 +16,8 @@ import { ProductsPage } from "./pages/ProductsPage";
 import { TransactionsPage } from "./pages/TransactionsPage";
 import { ExpensesPage } from "./pages/ExpensesPage";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
+import { AttendancePage } from "./pages/AttendancePage";
+import { MyAttendancePage } from "./pages/MyAttendancePage";
 import { SettingsPage } from "./pages/SettingsPage";
 
 export function App() {
@@ -95,6 +97,39 @@ export function App() {
         setCheckingAuth(false);
       });
   }, []);
+
+  useEffect(() => {
+    if (!user || user.role !== "kasir" || !branchReady || activeBranchId === null) return;
+    let cancelled = false;
+    let lastSentAt = 0;
+    const sendHeartbeat = async () => {
+      if (cancelled) return;
+      lastSentAt = Date.now();
+      try {
+        await apiFetch("/api/attendance/heartbeat", { method: "POST" });
+      } catch {
+        // Heartbeat gagal tidak boleh mengganggu alur POS; coba lagi pada jadwal berikutnya.
+      }
+    };
+    void sendHeartbeat();
+    const intervalId = window.setInterval(() => {
+      void sendHeartbeat();
+    }, 5 * 60 * 1000);
+    const handleVisibilityChange = () => {
+      if (
+        document.visibilityState === "visible" &&
+        Date.now() - lastSentAt >= 5 * 60 * 1000
+      ) {
+        void sendHeartbeat();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [user, branchReady, activeBranchId]);
 
   if (checkingAuth) {
     return (
@@ -204,6 +239,10 @@ export function App() {
             onChanged={() => setNotificationRefreshSignal((n) => n + 1)}
           />
         )}
+        {activeTab === "attendance" &&
+          user.role === "owner" &&
+          user.mode !== "substitute" && <AttendancePage />}
+        {activeTab === "my-attendance" && user.role === "kasir" && <MyAttendancePage />}
         {activeTab === "expenses" && user.role === "owner" && <ExpensesPage />}
         {activeTab === "settings" &&
           user.role === "owner" &&
@@ -214,6 +253,7 @@ export function App() {
               activeBranchId={activeBranchId}
               onBranchesUpdated={refreshBranches}
               onSettingsUpdated={loadSettings}
+              onOpenAttendance={() => setActiveTab("attendance")}
             />
           )}
       </div>

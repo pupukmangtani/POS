@@ -259,3 +259,116 @@ export interface ApprovalRequest {
   created_at: string;
   updated_at: string;
 }
+
+export type AttendanceStatus =
+  | "hadir"
+  | "terlambat"
+  | "izin"
+  | "sakit"
+  | "libur"
+  | "setengah_hari"
+  | "tidak_hadir";
+
+export type AttendanceCheckoutSource =
+  | "logout"
+  | "force_logout"
+  | "last_activity"
+  | "owner_correction"
+  | "midnight";
+
+export interface AttendanceBranchUsage {
+  branch_id: number | null;
+  branch_name: string | null;
+}
+
+export interface AttendanceDay {
+  id: number;
+  user_id: number;
+  work_date: string;
+  check_in_at: string | null;
+  check_out_at: string | null;
+  first_branch_id: number | null;
+  last_branch_id: number | null;
+  status: AttendanceStatus;
+  status_source: "system" | "owner";
+  note: string;
+  total_minutes: number;
+  checkout_source: AttendanceCheckoutSource | null;
+  needs_review: number;
+  created_at: string;
+  updated_at: string;
+  updated_by: number | null;
+  first_branch_name?: string | null;
+  last_branch_name?: string | null;
+  user_name?: string;
+  user_username?: string;
+}
+
+export interface AttendanceReportDay extends AttendanceDay {
+  user_name: string;
+  user_username: string;
+  branches: AttendanceBranchUsage[];
+}
+
+export interface AttendanceMyDay extends AttendanceDay {
+  branches: AttendanceBranchUsage[];
+}
+
+export interface AttendanceSummary extends Record<AttendanceStatus, number> {
+  total_days: number;
+  total_duration_minutes: number;
+}
+
+export interface AttendanceSegment {
+  id: number;
+  auth_session_id: string | null;
+  user_id: number;
+  branch_id: number | null;
+  branch_name: string | null;
+  work_date: string;
+  mode: "cashier" | "owner_substitute";
+  started_at: string;
+  ended_at: string | null;
+  end_reason: string | null;
+  counted_for_attendance: number;
+}
+
+export interface AttendanceEdit {
+  id: number;
+  attendance_day_id: number;
+  user_id: number;
+  field: string;
+  old_value: string | null;
+  new_value: string | null;
+  reason: string;
+  edited_by: number | null;
+  edited_at: string;
+  editor_name: string | null;
+  editor_username: string | null;
+}
+
+export interface AttendanceDayDetail {
+  day: AttendanceDay & {
+    user_name: string;
+    user_username: string;
+    first_branch_name: string | null;
+    last_branch_name: string | null;
+    branches?: AttendanceBranchUsage[];
+  };
+  sessions: AttendanceSegment[];
+  edits: AttendanceEdit[];
+}
+
+export interface BranchWorkSettingsItem {
+  branch_id: number;
+  branch_name: string;
+  is_primary: number;
+  is_active: number;
+  work_start_time: string;
+  work_end_time: string;
+  late_tolerance_minutes: number;
+  work_days_mask: number;
+  updated_by: number | null;
+  updated_at: string | null;
+  updated_by_username: string | null;
+}
