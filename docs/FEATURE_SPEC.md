@@ -93,13 +93,13 @@
 - Tahap 3A production menambahkan migration `0010_branch_inventory_cost.sql` dan
   helper murni `src/worker/lib/inventory.ts`; baseline HPP adalah perkiraan dari
   HPP global lama dan pasangan inventori yang hilang dibuat dengan stok 0.
-- Tahap 3B backend diimplementasikan dan diuji lokal, belum production.
-  Checkout memakai HPP per cabang dan menyimpan snapshot per satuan jual;
-  pengurangan stok/void memakai batch atomik, stok negatif diblokir, void
-  idempoten, serta detail transaksi kasir dibatasi ke hari dan cabang sesi.
-  Migration guard `0011_inventory_atomic_guards.sql` hanya diterapkan di D1
-  lokal. `products.cost_price_per_base` dipertahankan untuk kompatibilitas,
-  tetapi tidak lagi menjadi sumber HPP checkout.
+- Tahap 3B backend sudah production: commit `987874e`, migration
+  `0011_inventory_atomic_guards.sql` applied online, Version ID
+  `afe5a416-0411-43b1-9396-245adb4054ca`. Checkout memakai HPP per cabang dan
+  menyimpan snapshot per satuan jual; pengurangan stok/void memakai batch
+  atomik, stok negatif diblokir, void idempoten, serta detail transaksi kasir
+  dibatasi ke hari dan cabang sesi. `products.cost_price_per_base` dipertahankan
+  untuk kompatibilitas, tetapi tidak lagi menjadi sumber HPP checkout.
 - Pembelian dan approval terstruktur belum dikerjakan dan menunggu Tahap 3C.
   Harga/katalog approval dan pengeluaran kasir/koreksi masih menunggu substage
   berikutnya.
@@ -107,8 +107,8 @@
   Tahap 3A sudah production: commit `f7ea935`, migration `0010` applied online,
   Version ID `18ead71d-1de0-4f7e-bdae-e02b1326da7a`. Baseline HPP merupakan
   perkiraan dari HPP global lama; pasangan inventori yang hilang dilengkapi
-  dengan stok 0 tanpa mengubah total stok. Tahap 3B masih lokal dan belum
-  dirilis.
+  dengan stok 0 tanpa mengubah total stok. Pada rilis Tahap 3B, total stok
+  production terverifikasi tetap 1 dan tabel guard kosong.
 
 ## Pengeluaran
 - Kategori pengeluaran minimal: pembelian stok, operasional, transport,
