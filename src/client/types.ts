@@ -372,3 +372,145 @@ export interface BranchWorkSettingsItem {
   updated_at: string | null;
   updated_by_username: string | null;
 }
+
+export type SalaryType = "monthly" | "daily" | "per_shift";
+export type PayrollStatus = "draft" | "paid";
+export type PayrollAdjustmentType = "overtime" | "bonus" | "deduction";
+
+export interface SalaryProfileListItem {
+  user_id: number;
+  user_name: string;
+  username: string;
+  user_is_active: number;
+  cashier_branch_id: number | null;
+  id: number | null;
+  salary_type: SalaryType | null;
+  monthly_salary: number | null;
+  daily_rate: number | null;
+  shift_rate: number | null;
+  meal_allowance_per_day: number | null;
+  transport_allowance_per_day: number | null;
+  denominator_branch_id: number | null;
+  denominator_branch_name: string | null;
+  effective_from: string | null;
+  is_active: number | null;
+  created_by: number | null;
+  updated_by: number | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface PayrollProfileSnapshot {
+  profile_id: number;
+  salary_type: SalaryType;
+  monthly_salary: number | null;
+  daily_rate: number | null;
+  shift_rate: number | null;
+  meal_allowance_per_day: number;
+  transport_allowance_per_day: number;
+  denominator_branch_id: number | null;
+  denominator_branch_name: string | null;
+  schedule_branch_id: number;
+  schedule_branch_name: string;
+  work_days_mask: number;
+  effective_from: string;
+}
+
+export interface PayrollSummary {
+  status_counts: Record<AttendanceStatus, number>;
+  total_weight_half_units: number;
+  total_weight: string;
+  allowance_days: number;
+  denominator_workdays: number | null;
+  scheduled_workdays: number;
+  libur_mingguan_terjadwal: number;
+  libur_diliburkan: number;
+  libur_di_luar_jadwal: number;
+  kerja_hari_libur: number;
+  unrecorded_workdays: number;
+  future_required_workdays: number;
+}
+
+export interface PayrollExactAmount {
+  numerator: string;
+  denominator: string;
+  display_rupiah: string;
+}
+
+export interface PayrollComponents {
+  salary_base_rupiah: number;
+  salary_base_exact: PayrollExactAmount;
+  meal_allowance_rupiah: number;
+  transport_allowance_rupiah: number;
+  overtime_rupiah: number;
+  bonus_rupiah: number;
+  deductions_rupiah: number;
+  total_before_rounding_exact: PayrollExactAmount;
+  rounding_adjustment_rupiah: number;
+  total_rupiah: number;
+}
+
+export interface PayrollAdjustment {
+  id: number;
+  payroll_id?: number;
+  adjustment_type: PayrollAdjustmentType;
+  amount_rupiah: number;
+  reason: string;
+  created_by?: number;
+  created_at?: string;
+}
+
+export interface PayrollSnapshot {
+  user: Pick<User, "id" | "name" | "username">;
+  period: string;
+  profile: PayrollProfileSnapshot;
+  summary: PayrollSummary;
+  components: PayrollComponents;
+  adjustments: PayrollAdjustment[];
+  total_rupiah: number;
+  is_provisional: boolean;
+}
+
+export interface Payroll {
+  id: number;
+  user_id: number;
+  user_name: string;
+  user_username: string;
+  period: string;
+  status: PayrollStatus;
+  profile: PayrollProfileSnapshot;
+  summary: PayrollSummary;
+  components: PayrollComponents;
+  total_rupiah: number;
+  is_provisional: boolean;
+  paid_at: string | null;
+  paid_by: number | null;
+  payment_branch_id: number | null;
+  payment_branch_name: string | null;
+  snapshot: PayrollSnapshot | null;
+  adjustments: PayrollAdjustment[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PayrollPreview {
+  user: Pick<User, "id" | "name" | "username">;
+  period: string;
+  profile: PayrollProfileSnapshot;
+  summary: PayrollSummary;
+  components: PayrollComponents;
+  total_rupiah: number;
+  provisional: boolean;
+}
+
+export interface SalaryProfileInput {
+  salary_type: SalaryType;
+  monthly_salary: number | null;
+  daily_rate: number | null;
+  shift_rate: number | null;
+  meal_allowance_per_day: number;
+  transport_allowance_per_day: number;
+  denominator_branch_id: number | null;
+  effective_from: string;
+  is_active: boolean;
+}

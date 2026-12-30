@@ -28,6 +28,8 @@ export type NavTab =
   | "approvals"
   | "attendance"
   | "my-attendance"
+  | "payroll"
+  | "my-payroll"
   | "settings";
 
 interface LayoutProps {
@@ -115,6 +117,12 @@ export function Layout({
             shortLabel: "Absensi",
             icon: CalendarCheck,
           },
+          {
+            id: "payroll" as const,
+            label: "Gaji",
+            shortLabel: "Gaji",
+            icon: Wallet,
+          },
         ]
       : []),
     ...(isOwner
@@ -131,11 +139,16 @@ export function Layout({
             shortLabel: "Absensi",
             icon: CalendarDays,
           },
+          {
+            id: "my-payroll" as const,
+            label: "Slip Gaji",
+            shortLabel: "Gaji",
+            icon: Wallet,
+          },
         ]),
   ];
 
-  // Mobile bottom nav shows up to 4 primary items + "Menu" drawer for Owner (or all 4 for Kasir)
-  const mobileNavItems = isOwner ? navItems.slice(0, 4) : navItems;
+  const mobileNavItems = navItems.slice(0, 4);
 
   return (
     <div className="flex min-h-screen bg-[#F8FAFC] text-[#0F172A]">
@@ -339,13 +352,11 @@ export function Layout({
               </button>
             );
           })}
-          {isOwner && (
+          {navItems.length > mobileNavItems.length && (
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-medium transition sm:px-2.5 sm:text-[11px] ${
-                ["transactions", "approvals", "attendance", "expenses", "settings"].includes(
-                  activeTab
-                )
+                navItems.slice(4).some((item) => item.id === activeTab)
                   ? "bg-[#14532D]/10 font-bold text-[#14532D]"
                   : "text-slate-500"
               }`}
@@ -358,7 +369,7 @@ export function Layout({
       </nav>
 
       {/* Mobile Owner Overflow Menu Drawer */}
-      {mobileMenuOpen && isOwner && (
+      {mobileMenuOpen && (
         <div
           className="fixed inset-0 z-40 flex items-end bg-slate-900/40 backdrop-blur-xs lg:hidden"
           onClick={() => setMobileMenuOpen(false)}
@@ -368,7 +379,9 @@ export function Layout({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">
-              <span className="text-sm font-extrabold text-[#0D3B1E]">Menu Back Office</span>
+              <span className="text-sm font-extrabold text-[#0D3B1E]">
+                {isOwner ? "Menu Back Office" : "Menu Kasir"}
+              </span>
               <button
                 onClick={() => setMobileMenuOpen(false)}
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"

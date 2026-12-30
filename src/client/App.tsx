@@ -18,6 +18,8 @@ import { ExpensesPage } from "./pages/ExpensesPage";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { AttendancePage } from "./pages/AttendancePage";
 import { MyAttendancePage } from "./pages/MyAttendancePage";
+import { PayrollPage } from "./pages/PayrollPage";
+import { MyPayrollPage } from "./pages/MyPayrollPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
 export function App() {
@@ -243,6 +245,12 @@ export function App() {
           user.role === "owner" &&
           user.mode !== "substitute" && <AttendancePage />}
         {activeTab === "my-attendance" && user.role === "kasir" && <MyAttendancePage />}
+        {activeTab === "payroll" &&
+          user.role === "owner" &&
+          user.mode !== "substitute" && (
+            <PayrollPage branches={branches} activeBranchId={activeBranchId} />
+          )}
+        {activeTab === "my-payroll" && user.role === "kasir" && <MyPayrollPage user={user} />}
         {activeTab === "expenses" && user.role === "owner" && <ExpensesPage />}
         {activeTab === "settings" &&
           user.role === "owner" &&
