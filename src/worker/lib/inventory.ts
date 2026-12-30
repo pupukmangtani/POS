@@ -14,6 +14,32 @@ export class InventoryError extends Error {
   }
 }
 
+export type InventoryGuardOperation =
+  | "checkout_stock"
+  | "manual_stock"
+  | "credit_limit"
+  | "void";
+
+export function appendInventoryAtomicGuard(
+  statements: D1PreparedStatement[],
+  db: D1Database,
+  operation: InventoryGuardOperation
+): void {
+  // Keep the insert adjacent to the guarded UPDATE so changes() refers to it.
+  statements.push(
+    db
+      .prepare(
+        "INSERT INTO inventory_atomic_guard (operation, rows_changed) VALUES (?, changes())"
+      )
+      .bind(operation),
+    db.prepare("DELETE FROM inventory_atomic_guard WHERE operation = ?").bind(operation)
+  );
+}
+
+export function isInventoryGuardError(error: unknown, code: string): boolean {
+  return error instanceof Error && error.message.includes(code);
+}
+
 export function calculateWeightedAverageCost({
   existingQty,
   existingAvgCost,
