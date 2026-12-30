@@ -90,12 +90,15 @@
   operasional.
 - Pembelian yang sudah disetujui tidak diedit atau dihapus; koreksi memakai
   transaksi pembalik. Retur pemasok/pelanggan berada di luar scope Tahap 3.
-- Tahap 3A lokal menambahkan migration `0010_branch_inventory_cost.sql` dan
+- Tahap 3A production menambahkan migration `0010_branch_inventory_cost.sql` dan
   helper murni `src/worker/lib/inventory.ts`. Sampai Tahap 3B, checkout tetap
   memakai HPP global lama; pembelian dan approval terstruktur belum dikerjakan
   dan menunggu Tahap 3C.
 - Tahap 2C2 UI gaji sudah production dan smoke test manual dinyatakan aman.
-  Tahap 3A belum production.
+  Tahap 3A sudah production: commit `f7ea935`, migration `0010` applied online,
+  Version ID `18ead71d-1de0-4f7e-bdae-e02b1326da7a`. Baseline HPP merupakan
+  perkiraan dari HPP global lama; pasangan inventori yang hilang dilengkapi
+  dengan stok 0 tanpa mengubah total stok.
 
 ## Pengeluaran
 - Kategori pengeluaran minimal: pembelian stok, operasional, transport,
