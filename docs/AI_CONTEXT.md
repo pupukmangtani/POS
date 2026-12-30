@@ -24,7 +24,7 @@ Dokumen ini merangkum kondisi repository yang ditemukan saat audit. Spesifikasi 
 
 ## Skema database yang ditemukan
 
-Migrasi saat ini bernomor `0001` sampai `0008`; migration `0008` sudah diterapkan ke D1 online bersama Tahap 2A production. Tahap 2A berasal dari commit `1779861` dan deploy Version ID `0aaa72ee-4051-4420-8997-fb473a4cb2bc`. Ringkasan berikut menyorot kolom penting; detail skema tetap berada di file migrasi.
+Migrasi saat ini bernomor `0001` sampai `0009`. Migration `0008` sudah diterapkan ke D1 online bersama Tahap 2A production (commit `1779861`, Version ID `0aaa72ee-4051-4420-8997-fb473a4cb2bc`); migration `0009` baru diterapkan ke D1 lokal untuk Tahap 2C1 dan belum dijalankan online. Tahap 2B sudah production (commit `7417700`, Version ID `b5829540-f8c9-4c03-b92f-f75e5e30f4ca`). Ringkasan berikut menyorot kolom penting; detail skema tetap berada di file migrasi.
 
 | Tabel | Kolom/fungsi penting |
 | --- | --- |
@@ -38,6 +38,9 @@ Migrasi saat ini bernomor `0001` sampai `0008`; migration `0008` sudah diterapka
 | `attendance_days` | Satu baris per `user_id`/`work_date` WIB: `check_in_at`, `check_out_at`, `first_branch_id`, `last_branch_id`, `status`, `status_source`, `note`, `total_minutes`, `checkout_source`, `needs_review`, `updated_by` (migrasi `0008`, production) |
 | `attendance_sessions` | Segmen kehadiran per sesi auth: `branch_id`, `work_date`, `mode` (`cashier`/`owner_substitute`), `started_at`, `ended_at`, `end_reason`, `counted_for_attendance` (migrasi `0008`, production) |
 | `attendance_edits` | Riwayat koreksi: `attendance_day_id`, `user_id`, `field`, `old_value`, `new_value`, `reason`, `edited_by`, `edited_at` (migrasi `0008`, production) |
+| `salary_profiles` | Profil tarif per kasir, jenis gaji, tunjangan harian, cabang denominator, tanggal berlaku, dan status aktif (migrasi `0009`, lokal saja) |
+| `payrolls` | Satu payroll per kasir/periode; draft dapat dihitung ulang, sedangkan pembayaran mengunci snapshot profil, absensi, komponen, penyesuaian, pembulatan, dan total (migrasi `0009`, lokal saja) |
+| `payroll_adjustments` | Penyesuaian draft berupa lembur, bonus, atau potongan dengan nominal rupiah integer dan alasan; trigger melindungi payroll yang sudah dibayar (migrasi `0009`, lokal saja) |
 | `audit_logs` | Snapshot aktor/target, action, cabang/sesi, `details_json`, dan waktu; API hanya menyediakan baca (dengan filter `action`, `branch_id`, `q`) dan pencatatan internal |
 | `notifications` | `recipient_user_id`, `recipient_role`, `branch_id`, `type`, `title`, `message`, `reference_type`, `reference_id`, `read_at`, `created_at` (migrasi `0007`, sudah online) |
 | `approval_requests` | `request_type`, `status` (`pending`/`approved`/`rejected`/`cancelled`), `branch_id`, `requested_by`, `title`, `summary`, `payload_json`, `decided_by`, `decision_reason`, `decided_at` (migrasi `0007`, sudah online) |
@@ -50,10 +53,10 @@ Migrasi saat ini bernomor `0001` sampai `0008`; migration `0008` sudah diterapka
 | `transaction_items` | snapshot produk/satuan/kuantitas, `unit_price`, `unit_cost`, dan `base_qty_deducted`; cabang diturunkan dari transaksi |
 | `debt_payments` | pelanggan, transaksi, pengguna, jumlah, waktu, `branch_id` |
 | `stock_movements` | produk, pengguna, tipe perubahan, kuantitas dasar, waktu, `branch_id` |
-| `expenses` | pengguna, judul, kategori, jumlah, waktu, `branch_id` |
+| `expenses` | pengguna, judul, kategori, jumlah, waktu, `branch_id`; `payroll_id` menghubungkan pengeluaran pembayaran gaji (migrasi `0009`, lokal saja) |
 | `store_settings` | pasangan `key`/`value` |
 
-`0005_multi_branch.sql` membuat cabang utama, menyalin stok awal ke `branch_inventory`, dan mengaitkan catatan operasional yang sudah ada ke cabang utama. `0006_branch_sessions_and_audit.sql` menambah izin cabang kasir, sesi, absensi, pengganti, dan audit log. `0007_notifications_and_approvals.sql` menambah notifikasi dan approval. `0008_attendance_foundation.sql` menambah fondasi absensi: `auth_sessions.last_activity_at` beserta backfill, pengaturan jam kerja per cabang, hari/sesi kehadiran, riwayat koreksi, serta backfill penandaan `cashier_absences` aktif menjadi `attendance_days` berstatus `tidak_hadir`. `products.stock_base` masih ada, tetapi stok operasional per cabang disimpan di `branch_inventory`. Jangan menganggap harga atau katalog saat ini sudah dipisah per cabang.
+`0005_multi_branch.sql` membuat cabang utama, menyalin stok awal ke `branch_inventory`, dan mengaitkan catatan operasional yang sudah ada ke cabang utama. `0006_branch_sessions_and_audit.sql` menambah izin cabang kasir, sesi, absensi, pengganti, dan audit log. `0007_notifications_and_approvals.sql` menambah notifikasi dan approval. `0008_attendance_foundation.sql` menambah fondasi absensi: `auth_sessions.last_activity_at` beserta backfill, pengaturan jam kerja per cabang, hari/sesi kehadiran, riwayat koreksi, serta backfill penandaan `cashier_absences` aktif menjadi `attendance_days` berstatus `tidak_hadir`. `0009_payroll_foundation.sql` menambah profil gaji, payroll, penyesuaian, pengaitan expense, dan trigger penguncian payroll dibayar; migration ini hanya diterapkan ke D1 lokal. `products.stock_base` masih ada, tetapi stok operasional per cabang disimpan di `branch_inventory`. Jangan menganggap harga atau katalog saat ini sudah dipisah per cabang.
 
 ## Endpoint API dan akses
 
@@ -75,6 +78,13 @@ Semua endpoint selain login, opsi pengganti, dan health berada di bawah autentik
 | `GET /api/attendance/days/:id`, `PATCH /api/attendance/days/:id` | Owner; detail hari beserta segmen kasir dan sesi Owner Pengganti yang terkait melalui cabang hari itu atau penugasan absensi, riwayat edit, serta koreksi status/jam/catatan dengan alasan wajib |
 | `PUT /api/attendance/status` | Owner; atur status kehadiran (`hadir`, `terlambat`, `izin`, `sakit`, `libur`, `setengah_hari`, `tidak_hadir`) dengan alasan wajib dan sinkronisasi kunci absen/pengganti |
 | `GET /api/attendance/settings`, `PUT /api/attendance/settings/:branchId` | Owner; baca/ubah jam mulai, jam selesai, toleransi 0-180 menit, dan `work_days_mask` 1-127 per cabang |
+| `GET /api/payroll/profiles`, `PUT /api/payroll/profiles/:userId` | Owner; baca dan simpan profil tarif/tunjangan per kasir |
+| `GET /api/payroll/preview` | Owner; preview perhitungan periode `YYYY-MM`, denominator berdasarkan cabang dan tanggal efektif profil |
+| `GET /api/payroll`, `GET /api/payroll/:id` | Owner; daftar dengan filter periode/kasir/status dan detail payroll |
+| `POST /api/payroll`, `POST /api/payroll/:id/recalculate` | Owner; buat draft satu kali per kasir/periode dan hitung ulang draft |
+| `POST /api/payroll/:id/adjustments`, `DELETE /api/payroll/:id/adjustments/:adjustmentId` | Owner; tambah/hapus penyesuaian draft dengan nominal dan alasan wajib |
+| `POST /api/payroll/:id/pay` | Owner; bayar draft, catat expense, audit, dan bekukan snapshot |
+| `GET /api/payroll/me`, `GET /api/payroll/me/:id` | Kasir; hanya slip payroll milik sendiri yang sudah dibayar |
 | `GET /api/auth/audit-logs` | Owner; baca saja dengan filter opsional `action`, `branch_id`, `q`, `before_id`, `limit` |
 | `GET /api/notifications`, `POST /api/notifications/:id/read`, `POST /api/notifications/read-all` | Pengguna terautentikasi; notifikasi milik user/role |
 | `GET /api/approvals`, `POST /api/approvals`, `POST /api/approvals/:id/cancel` | Pengguna terautentikasi; kasir hanya melihat/membatalkan miliknya, HPP disaring dari `payload_json` |
@@ -103,7 +113,8 @@ Pengaturan UI dibatasi untuk owner, tetapi `GET /api/settings` pada API hanya me
 - Halaman yang ada mencakup `PosPage`, `ProductsPage`, `TransactionsPage`, `KasbonPage`, `ExpensesPage`, `DashboardPage`, `SettingsPage`, dan `LoginPage`.
 - `LoginPage`: menangani respons `BRANCH_SELECTION_REQUIRED`/`BRANCH_NOT_ALLOWED` dengan pemilihan cabang, serta alur login Owner Mode Pengganti melalui `GET /api/auth/substitute-branches`.
 - `SettingsPage`: tab Toko & Cabang, Pengguna & Izin (izin banyak cabang + cabang utama), Sesi & Absensi (force logout, tandai/batalkan absen, tugaskan/batalkan pengganti), dan Audit Log baca-saja.
-- Tahap 2B UI lokal: `AttendancePage` menyediakan laporan, filter, koreksi, penandaan status, dan pengaturan jam per cabang; `MyAttendancePage` hanya menampilkan data kehadiran kasir yang login. `App` mengirim heartbeat kasir setelah aplikasi siap, tiap 5 menit, dan saat tab kembali terlihat setelah intervalnya lewat.
+- Tahap 2B sudah production (commit `7417700`, Version ID `b5829540-f8c9-4c03-b92f-f75e5e30f4ca`): `AttendancePage` menyediakan laporan, filter, koreksi, penandaan status, dan pengaturan jam per cabang; `MyAttendancePage` hanya menampilkan data kehadiran kasir yang login. `App` mengirim heartbeat kasir setelah aplikasi siap, tiap 5 menit, dan saat tab kembali terlihat setelah intervalnya lewat.
+- Tahap 2C1 backend profil dan perhitungan gaji sudah diimplementasikan lokal; migration `0009` hanya diterapkan pada D1 lokal. UI gaji Tahap 2C2 belum dikerjakan.
 - `PosPage`: menerima `canCheckout`; owner mode normal melihat POS tanpa tombol bayar aktif, sedangkan owner Mode Pengganti dapat bertransaksi.
 
 ## Aturan bisnis yang ditemukan
@@ -113,11 +124,12 @@ Pengaturan UI dibatasi untuk owner, tetapi `GET /api/settings` pada API hanya me
 - Penugasan pengganti kasir berlaku hanya pada tanggal absensi di zona `Asia/Jakarta`; kasir yang sedang ditandai tidak hadir ditolak saat login dan saat memakai sesi.
 - Jam kerja default Senin-Sabtu `08:00-17:00` WIB, `work_days_mask` default `63`, dan toleransi keterlambatan default `30` menit. Owner dapat mengubah per cabang; perubahan hanya berlaku untuk absensi berikutnya dan tidak menghitung ulang absensi lama.
 - Login pertama kasir pada suatu tanggal WIB membuka hari kehadiran; login pertama pada hari libur jadwal cabang tetap dicatat sebagai hari kerja tambahan berstatus `hadir`. Logout terakhir menjadi check-out; pindah cabang pada hari yang sama tetap satu `attendance_days` dengan semua segmen cabang tercatat.
+- Jika status `libur` ditetapkan sebelum kasir benar-benar masuk kerja, login kasir berikutnya mengubahnya menjadi status kerja sistem (`hadir` atau `terlambat`); status akhir ini yang dipakai untuk payroll.
 - Browser ditutup tanpa logout atau sesi kasir melewati tengah malam WIB ditutup memakai `last_activity_at` (dibatasi akhir hari `work_date`; jika aktivitas melewati tengah malam memakai batas `00:00` WIB), ditandai perkiraan dengan `needs_review=1`, dan sesi lama diakhiri sehingga kasir perlu login ulang. Force logout memakai waktu force logout sebagai jam keluar.
-- Tahap 2A sudah production (commit `1779861`, migration `0008` applied, deploy Version ID `0aaa72ee-4051-4420-8997-fb473a4cb2bc`). Tahap 2B UI sudah diimplementasikan dan diuji lokal; gaji Tahap 2C belum dikerjakan.
+- Tahap 2A sudah production (commit `1779861`, migration `0008` applied, deploy Version ID `0aaa72ee-4051-4420-8997-fb473a4cb2bc`). Tahap 2B sudah production (commit `7417700`, Version ID `b5829540-f8c9-4c03-b92f-f75e5e30f4ca`). Tahap 2C1 backend gaji sudah diimplementasikan dan diuji lokal; UI gaji Tahap 2C2 belum dikerjakan.
 - Owner Mode Pengganti dicatat sebagai segmen `owner_substitute` dengan `counted_for_attendance=0`, tidak membuat `attendance_days`, dan tidak dihitung dalam gaji.
 - Status `izin`, `sakit`, dan `tidak_hadir` mengunci login kasir pada tanggal tersebut dan disinkronkan ke `cashier_absences`; `setengah_hari` dan `libur` tidak mengunci login. Perubahan status/kunci membatalkan penugasan pengganti terkait dan menutup sesi yang tidak lagi berhak.
-- Keterlambatan dihitung dari cabang login pertama pada hari itu memakai jam mulai dan toleransi cabang tersebut. Bobot gaji untuk Tahap 2C: `hadir`/`terlambat` = 1, `setengah_hari` = 0.5, `izin`/`sakit`/`tidak_hadir` = 0; libur mingguan terjadwal tidak masuk hari kerja wajib, libur toko mendadak pada hari kerja dianggap 1 hari, gaji per shift = satu hari hadir satu shift, dan lembur/potongan manual dilakukan owner.
+- Keterlambatan dihitung dari cabang login pertama pada hari itu memakai jam mulai dan toleransi cabang tersebut. Payroll menghitung bobot `hadir`/`terlambat` = 1, `setengah_hari` = 0.5, `izin`/`sakit`/`tidak_hadir` = 0; libur mingguan terjadwal tidak masuk denominator bulanan, sedangkan status `libur` pada hari wajib kerja berbobot 1 untuk bulanan dan 0 untuk harian/per shift. Denominator bulanan mengikuti cabang denominator dan `effective_from`; gaji harian/per shift tanpa cabang denominator memakai jadwal `users.branch_id`. Uang makan/transport dihitung per hari kerja berstatus kerja, penyesuaian manual wajib beralasan, dan total dibulatkan ke Rp100 terdekat.
 - Semua timestamp kejadian disimpan ISO UTC; `work_date` dan filter tanggal eksplisit `YYYY-MM-DD` WIB. Jangan memfilter timestamp UTC dengan `substr(created_at, 1, 10)`.
 - Audit login/logout, force logout, perubahan izin, absensi, pengganti, dan pembatalannya dicatat di `audit_logs`; route API tidak menyediakan edit atau hapus log. Action absensi baru mencakup `attendance_status_set`, `attendance_corrected`, `attendance_session_closed`, dan `attendance_settings_updated`.
 - Katalog produk, kategori, `product_units.sell_price`, `products.cost_price_per_base`, dan `min_stock_base` berada di tingkat global pada skema saat ini.

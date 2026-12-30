@@ -417,6 +417,17 @@ export async function openAttendanceSegment(
         .bind(status, now, existing.id)
         .run();
     }
+  } else if (existing.status === "libur") {
+    const settings = await getBranchWorkSettings(db, branchId);
+    const status = computeInitialAttendanceStatus(workDate, startedAt, settings);
+    await db
+      .prepare(
+        `UPDATE attendance_days
+         SET status = ?, status_source = 'system', updated_at = ?
+         WHERE id = ? AND status = 'libur'`
+      )
+      .bind(status, now, existing.id)
+      .run();
   }
 
   await db

@@ -118,13 +118,77 @@
 - Owner mengatur jam mulai dan toleransi keterlambatan per cabang.
 - Laporan absensi memperlihatkan tanggal, karyawan, cabang, jam masuk,
   jam pulang, durasi, status, keterangan, dan total kehadiran.
-- Jenis gaji: bulanan proporsional, harian, dan per shift.
-- Gaji proporsional dihitung dari gaji bulanan dibagi hari kerja wajib
-  pada bulan tersebut, lalu dikali hari hadir yang diakui.
-- Periode gaji bawaan adalah satu bulan kalender.
+- Periode payroll bawaan adalah satu bulan kalender WIB (`YYYY-MM`).
+- Profil gaji per kasir menyimpan `salary_type` (`monthly`, `daily`,
+  atau `per_shift`), tarif yang sesuai dengan jenisnya, tunjangan makan
+  dan transport per hari (default Rp0), `effective_from`, dan `is_active`.
+  Tarif jenis gaji lain boleh kosong. Tidak ada tunjangan tetap bulanan;
+  bonus khusus dicatat sebagai penyesuaian manual payroll.
+- Profil bulanan wajib menyimpan `denominator_branch_id` yang aktif.
+  Nilai awal mengikuti `users.branch_id`, tetapi owner boleh memilih cabang
+  denominator lain sesuai kontrak/jadwal utama kasir. Profil harian dan
+  per shift boleh tidak memiliki cabang denominator.
+- Untuk profil harian/per shift tanpa `denominator_branch_id`, penentuan
+  hari kerja/libur memakai jadwal `users.branch_id`; jadwal ini tidak menjadi
+  denominator perhitungan.
+- Denominator bulanan adalah jumlah tanggal sejak `effective_from` sampai
+  akhir periode yang termasuk `work_days_mask` cabang denominator.
+  Izin cabang kasir dan cabang aktual kehadiran tidak mengubah denominator.
+  Kehadiran di cabang mana pun dihitung maksimal satu kali per tanggal.
+  Jika `effective_from` berada di tengah periode, tanggal sebelum itu tidak
+  dihitung untuk profil tersebut.
+- Gaji bulanan proporsional = `monthly_salary * total_bobot_dasar /
+  denominator_hari_kerja`. Gaji harian = `daily_rate * total_bobot_dasar`.
+  Gaji per shift = `shift_rate * total_shift_diakui`; satu hari hadir penuh
+  adalah satu shift, dan bobot setengah hari adalah setengah shift.
+- Bobot dasar: `hadir` dan `terlambat` = 1; `setengah_hari` = 0,5;
+  `izin`, `sakit`, dan `tidak_hadir` = 0. Sesi Owner Pengganti tidak
+  menambah bobot atau tunjangan kasir.
+- Jadwal dan status libur dibedakan memakai `work_days_mask` cabang
+  denominator:
+  - Libur mingguan terjadwal berada di luar mask, tidak masuk denominator,
+    berbobot 0, dan tidak mendapat tunjangan.
+  - Jika kasir bekerja pada hari nonkerja, itu adalah hari kerja tambahan:
+    `hadir`/`terlambat` berbobot 1 dan `setengah_hari` berbobot 0,5;
+    tunjangan harian berhak satu kali.
+  - Status `libur` pada tanggal wajib kerja tetap masuk denominator.
+    Bobotnya 1 untuk bulanan, 0 untuk harian/per shift, dan tidak mendapat
+    tunjangan.
+  - Status `libur` pada tanggal nonkerja berbobot 0 untuk semua jenis,
+    tidak mengubah denominator, dan tidak mendapat tunjangan. Jika kasir
+    kemudian bekerja, gunakan status akhir `hadir`, `terlambat`, atau
+    `setengah_hari`, bukan menjumlahkan status `libur`.
+  - Permintaan libur pribadi memakai status `izin`; sakit dan tidak hadir
+    tetap memakai status masing-masing, semuanya berbobot 0.
+- Uang makan dan transport masing-masing dihitung dari tarif per hari
+  dikali jumlah tanggal berstatus `hadir`, `terlambat`, atau
+  `setengah_hari`. Maksimal satu tunjangan per tanggal lintas cabang.
+  `izin`, `sakit`, `tidak_hadir`, `libur`, dan Owner Pengganti tidak
+  mendapat tunjangan.
+- Hari wajib kerja yang sudah lewat tanpa `attendance_day` berbobot 0 dan
+  ditampilkan sebagai belum tercatat/tidak hadir. Hari wajib kerja yang
+  belum tiba tidak dianggap tidak hadir; preview periode berjalan ditandai
+  sementara/provisional.
+- Hari wajib menurut cabang denominator yang diliburkan owner/toko dicatat
+  sebagai status `libur`: tetap masuk denominator dan berbobot 1 untuk
+  bulanan. Pembayaran hari tersebut untuk gaji harian/per shift dilakukan
+  sebagai penyesuaian bonus manual beralasan bila diperlukan.
+- Lembur, bonus khusus, dan potongan dimasukkan owner sebagai penyesuaian
+  payroll manual dengan nominal rupiah integer dan alasan wajib. Tidak ada
+  tarif lembur otomatis; lembur dan bonus menambah total, potongan mengurangi.
+- Komponen dihitung tanpa floating point untuk total uang. Snapshot
+  pembayaran menyimpan komponen rupiah integer dan selisih pembulatan.
+  Total akhir dibulatkan ke Rp100 terdekat.
+- Saat dibayar, payroll menyimpan snapshot beku berisi profil/tarif,
+  tunjangan, cabang denominator dan namanya, work-days mask, denominator,
+  `effective_from`, ringkasan status/bobot, hari tunjangan, komponen,
+  penyesuaian, pembulatan, dan total. Payroll dibayar tidak dapat diubah,
+  dihitung ulang, atau dihapus; koreksi absensi, profil, atau jadwal sesudah
+  pembayaran tidak mengubah snapshot.
+- Pembayaran payroll dicatat sebagai pengeluaran kategori `gaji`; owner
+  memilih cabang pencatatan saat membayar. Kasir hanya dapat melihat slip
+  payroll miliknya yang sudah dibayar; seluruh akses payroll lain khusus owner.
 - Klik nama karyawan membuka pengaturan gaji dan riwayat kehadiran.
-- Pembayaran gaji dicatat sebagai pengeluaran kategori gaji.
-- Owner memilih cabang pencatatan saat membayar gaji.
 
 ## Dashboard owner
 - Halaman depan owner menampilkan laporan global semua cabang.
