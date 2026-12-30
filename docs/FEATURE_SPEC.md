@@ -100,7 +100,15 @@
   atomik, stok negatif diblokir, void idempoten, serta detail transaksi kasir
   dibatasi ke hari dan cabang sesi. `products.cost_price_per_base` dipertahankan
   untuk kompatibilitas, tetapi tidak lagi menjadi sumber HPP checkout.
-- Pembelian dan approval terstruktur belum dikerjakan dan menunggu Tahap 3C.
+- Backend pembelian terstruktur Tahap 3C1 sudah diimplementasikan serta
+  diverifikasi lokal; migration `0012_structured_purchases.sql` belum diterapkan
+  ke production. UI Tahap 3C2 belum dikerjakan. Pengajuan kasir/pengganti tidak
+  menerima harga beli, dan hanya owner normal yang dapat mengisi harga,
+  menyetujui, atau menolak. Approval memperbarui stok dan HPP weighted-average
+  cabang secara atomik; ongkir menjadi pengeluaran terpisah dan saldo utang
+  supplier ikut diperbarui dalam batch yang sama. Movement pembelian memakai
+  tipe stok masuk `in` dan ditautkan melalui `purchase_id`; stok masuk manual
+  tetap tidak memiliki `purchase_id`.
   Harga/katalog approval dan pengeluaran kasir/koreksi masih menunggu substage
   berikutnya.
 - Tahap 2C2 UI gaji sudah production dan smoke test manual dinyatakan aman.

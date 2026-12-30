@@ -7,7 +7,9 @@ import { branchRoutes } from "./routes/branches";
 import { customerRoutes } from "./routes/customers";
 import { payrollRoutes } from "./routes/payroll";
 import { productRoutes } from "./routes/products";
+import { purchaseRoutes } from "./routes/purchases";
 import { reportRoutes } from "./routes/reports";
+import { supplierRoutes } from "./routes/suppliers";
 import { transactionRoutes } from "./routes/transactions";
 
 const app = new Hono<AppEnv>();
@@ -40,6 +42,8 @@ app.route("/api", approvalRoutes);
 app.route("/api", branchRoutes);
 app.route("/api/payroll", payrollRoutes);
 app.route("/api", productRoutes);
+app.route("/api", supplierRoutes);
+app.route("/api", purchaseRoutes);
 app.route("/api", customerRoutes);
 app.route("/api", transactionRoutes);
 app.route("/api", reportRoutes);
