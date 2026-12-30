@@ -147,7 +147,11 @@ export async function signJwt(
   return `${data}.${base64UrlEncode(new Uint8Array(sig))}`;
 }
 
-export async function verifyJwt(token: string, secret: string): Promise<TokenPayload | null> {
+export async function verifyJwt(
+  token: string,
+  secret: string,
+  options: { allowExpired?: boolean } = {}
+): Promise<TokenPayload | null> {
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   const [header, body, sig] = parts;
@@ -191,7 +195,7 @@ export async function verifyJwt(token: string, secret: string): Promise<TokenPay
           payload.mode === "cashier")) ||
       !Number.isSafeInteger(payload.exp) ||
       !payload.exp ||
-      payload.exp < Math.floor(Date.now() / 1000)
+      (!options.allowExpired && payload.exp < Math.floor(Date.now() / 1000))
     ) {
       return null;
     }

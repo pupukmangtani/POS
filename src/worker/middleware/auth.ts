@@ -1,6 +1,13 @@
 import { createMiddleware } from "hono/factory";
 import type { Context } from "hono";
 import { jakartaDateKey, verifyJwt, type TokenPayload } from "../lib/auth";
+import {
+  closeAttendanceSessionAcrossDays,
+  closeAttendanceSessionNow,
+  touchSessionActivity,
+  wibDateKeyFromIso,
+  type CheckoutSource,
+} from "../lib/attendance";
 
 export interface AppBindings {
   DB: D1Database;
@@ -21,7 +28,20 @@ export function getJwtSecret(env: AppBindings): string {
   return env.JWT_SECRET || "mangtani-pos-dev-secret-2026";
 }
 
-async function endSession(c: Context<AppEnv>, user: TokenPayload, reason: string) {
+interface EndSessionOptions {
+  attendance?: "now" | "across_days";
+  checkoutSource?: CheckoutSource | null;
+  auditReason?: string;
+  lastActivityAt?: string | null;
+  startedAt?: string | null;
+}
+
+async function endSession(
+  c: Context<AppEnv>,
+  user: TokenPayload,
+  reason: string,
+  options: EndSessionOptions = {}
+) {
   const endedAt = new Date().toISOString();
   await c.env.DB.batch([
     c.env.DB.prepare(
@@ -40,10 +60,37 @@ async function endSession(c: Context<AppEnv>, user: TokenPayload, reason: string
       user.username,
       user.branch_id,
       user.session_id,
-      JSON.stringify({ reason }),
+      JSON.stringify({ reason: options.auditReason ?? reason }),
       endedAt
     ),
   ]);
+
+  if (options.attendance === "across_days") {
+    await closeAttendanceSessionAcrossDays(c.env.DB, {
+      authSessionId: user.session_id,
+      lastActivityAt: options.lastActivityAt ?? null,
+      startedAt: options.startedAt ?? endedAt,
+      endedAt,
+      endReason: reason,
+      actor: user,
+      targetUserId: user.sub,
+      targetUsername: user.username,
+      auditSessionId: user.session_id,
+    });
+    return;
+  }
+
+  await closeAttendanceSessionNow(c.env.DB, {
+    authSessionId: user.session_id,
+    endedAt,
+    endReason: reason,
+    checkoutSource: options.checkoutSource ?? null,
+    needsReview: false,
+    actor: user,
+    targetUserId: user.sub,
+    targetUsername: user.username,
+    auditSessionId: user.session_id,
+  });
 }
 
 export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
@@ -54,11 +101,55 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   const token = authHeader.slice(7).trim();
   const payload = await verifyJwt(token, getJwtSecret(c.env));
   if (!payload?.session_id) {
+    const expiredPayload = await verifyJwt(token, getJwtSecret(c.env), {
+      allowExpired: true,
+    });
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    if (expiredPayload?.session_id && expiredPayload.exp < nowSeconds) {
+      const stale = await c.env.DB.prepare(
+        `SELECT s.id, s.user_id, s.branch_id, s.mode, s.valid_for_date,
+                s.started_at, s.last_activity_at, u.username, u.role
+         FROM auth_sessions s
+         JOIN users u ON u.id = s.user_id
+         WHERE s.id = ? AND s.ended_at IS NULL`
+      )
+        .bind(expiredPayload.session_id)
+        .first<{
+          id: string;
+          user_id: number;
+          branch_id: number | null;
+          mode: TokenPayload["mode"];
+          valid_for_date: string | null;
+          started_at: string;
+          last_activity_at: string | null;
+          username: string;
+          role: TokenPayload["role"];
+        }>();
+      if (stale) {
+        const staleUser: TokenPayload = {
+          ...expiredPayload,
+          sub: stale.user_id,
+          username: stale.username,
+          role: stale.role,
+          branch_id: stale.branch_id,
+          mode: stale.mode,
+          valid_for_date: stale.valid_for_date,
+          session_id: stale.id,
+        };
+        await endSession(c, staleUser, "token_expired", {
+          attendance: "across_days",
+          lastActivityAt: stale.last_activity_at,
+          startedAt: stale.started_at,
+          auditReason: "token_expired",
+        });
+      }
+    }
     return c.json({ error: "Token tidak valid atau kedaluwarsa." }, 401);
   }
 
   const session = await c.env.DB.prepare(
     `SELECT s.id, s.user_id, s.branch_id, s.mode, s.valid_for_date,
+            s.started_at, s.last_activity_at,
             u.username, u.role, u.is_active
      FROM auth_sessions s
      JOIN users u ON u.id = s.user_id
@@ -71,6 +162,8 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
       branch_id: number | null;
       mode: TokenPayload["mode"];
       valid_for_date: string | null;
+      started_at: string;
+      last_activity_at: string | null;
       username: string;
       role: TokenPayload["role"];
       is_active: number;
@@ -91,8 +184,29 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
 
   const today = jakartaDateKey();
   if (session.valid_for_date && session.valid_for_date !== today) {
-    await endSession(c, payload, "date_expired");
+    await endSession(c, payload, "date_expired", {
+      attendance: "across_days",
+      lastActivityAt: session.last_activity_at,
+      startedAt: session.started_at,
+      auditReason: "date_expired",
+    });
     return c.json({ error: "Masa penugasan sesi sudah berakhir." }, 401);
+  }
+
+  if (
+    session.mode === "cashier" &&
+    wibDateKeyFromIso(session.started_at) !== today
+  ) {
+    await endSession(c, payload, "date_expired", {
+      attendance: "across_days",
+      lastActivityAt: session.last_activity_at,
+      startedAt: session.started_at,
+      auditReason: "session_day_expired",
+    });
+    return c.json(
+      { error: "Sesi hari sebelumnya sudah berakhir, silakan login ulang." },
+      401
+    );
   }
 
   if (payload.role === "kasir" && payload.branch_id) {
@@ -103,7 +217,10 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
       .bind(payload.sub, today)
       .first();
     if (absence) {
-      await endSession(c, payload, "cashier_absent");
+      await endSession(c, payload, "cashier_absent", {
+        checkoutSource: "owner_correction",
+        auditReason: "cashier_absent",
+      });
       return c.json({ error: "Akun kasir ditandai tidak hadir hari ini." }, 403);
     }
 
@@ -122,7 +239,9 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
       .bind(payload.sub, payload.branch_id, payload.sub, payload.branch_id, today)
       .first();
     if (!permission) {
-      await endSession(c, payload, "branch_permission_revoked");
+      await endSession(c, payload, "branch_permission_revoked", {
+        auditReason: "branch_permission_revoked",
+      });
       return c.json({ error: "Izin cabang untuk sesi ini sudah tidak aktif." }, 403);
     }
   }
@@ -139,9 +258,19 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
       .bind(payload.branch_id, today)
       .first();
     if (!assignment) {
-      await endSession(c, payload, "substitution_ended");
+      await endSession(c, payload, "substitution_ended", {
+        auditReason: "substitution_ended",
+      });
       return c.json({ error: "Tidak ada penugasan pengganti aktif untuk cabang hari ini." }, 403);
     }
+  }
+
+  if (c.req.path !== "/api/attendance/heartbeat") {
+    await touchSessionActivity(
+      c.env.DB,
+      payload.session_id,
+      session.last_activity_at
+    );
   }
 
   c.set("user", payload);

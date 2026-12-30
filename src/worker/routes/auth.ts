@@ -8,6 +8,14 @@ import {
   verifyPassword,
   type TokenPayload,
 } from "../lib/auth";
+import {
+  applyAttendanceStatus,
+  attendanceAuditStatement,
+  closeAttendanceSessionAcrossDays,
+  closeAttendanceSessionNow,
+  openAttendanceSegment,
+  wibDateKeyFromIso,
+} from "../lib/attendance";
 import { getJwtSecret, requireAuth, requireOwner, type AppEnv } from "../middleware/auth";
 
 export const authRoutes = new Hono<AppEnv>();
@@ -83,7 +91,7 @@ async function createSession(
   branchId: number | null,
   mode: TokenPayload["mode"],
   validForDate: string | null
-): Promise<{ token: string; sessionId: string } | null> {
+): Promise<{ token: string; sessionId: string; startedAt: string } | null> {
   const sessionId = crypto.randomUUID();
   const startedAt = new Date().toISOString();
   const claims = {
@@ -101,9 +109,10 @@ async function createSession(
   try {
     await c.env.DB.batch([
       c.env.DB.prepare(
-        `INSERT INTO auth_sessions (id, user_id, branch_id, mode, valid_for_date, started_at)
-         VALUES (?, ?, ?, ?, ?, ?)`
-      ).bind(sessionId, user.id, branchId, mode, validForDate, startedAt),
+        `INSERT INTO auth_sessions
+         (id, user_id, branch_id, mode, valid_for_date, started_at, last_activity_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      ).bind(sessionId, user.id, branchId, mode, validForDate, startedAt, startedAt),
       auditStatement(
         c,
         { sub: user.id, username: user.username, role: user.role },
@@ -122,65 +131,79 @@ async function createSession(
     throw error;
   }
 
-  return { token, sessionId };
+  return { token, sessionId, startedAt };
 }
 
 async function expireStaleSessions(c: Context<AppEnv>, today: string): Promise<void> {
-  const expiredBefore = new Date(Date.now() - AUTH_SESSION_TTL_SECONDS * 1000).toISOString();
+  const expiredBefore = new Date(
+    Date.now() - AUTH_SESSION_TTL_SECONDS * 1000
+  ).toISOString();
   const { results } = await c.env.DB.prepare(
-    `SELECT s.id, s.user_id, s.branch_id, s.valid_for_date, u.username, u.role
+    `SELECT s.id, s.user_id, s.branch_id, s.mode, s.valid_for_date,
+            s.started_at, s.last_activity_at, u.username, u.role
      FROM auth_sessions s
      JOIN users u ON u.id = s.user_id
-     WHERE s.ended_at IS NULL
-       AND (
-         (s.valid_for_date IS NOT NULL AND s.valid_for_date <> ?)
-         OR s.started_at <= ?
-       )`
-  )
-    .bind(today, expiredBefore)
-    .all<{
-      id: string;
-      user_id: number;
-      branch_id: number | null;
-      valid_for_date: string | null;
-      username: string;
-      role: "owner" | "kasir";
-    }>();
+     WHERE s.ended_at IS NULL`
+  ).all<{
+    id: string;
+    user_id: number;
+    branch_id: number | null;
+    mode: TokenPayload["mode"];
+    valid_for_date: string | null;
+    started_at: string;
+    last_activity_at: string | null;
+    username: string;
+    role: "owner" | "kasir";
+  }>();
   if (results.length === 0) return;
 
   const endedAt = new Date().toISOString();
-  const statements = results.flatMap((session) => [
-    c.env.DB.prepare(
-      `UPDATE auth_sessions
-       SET ended_at = ?, end_reason = ?
-       WHERE id = ? AND ended_at IS NULL
-         AND ((valid_for_date IS NOT NULL AND valid_for_date <> ?) OR started_at <= ?)`
-    ).bind(
+  for (const session of results) {
+    let reason: "date_expired" | "token_expired" | null = null;
+    if (session.valid_for_date && session.valid_for_date !== today) {
+      reason = "date_expired";
+    } else if (
+      session.mode === "cashier" &&
+      wibDateKeyFromIso(session.started_at) !== today
+    ) {
+      reason = "date_expired";
+    } else if (session.started_at <= expiredBefore) {
+      reason = "token_expired";
+    }
+    if (!reason) continue;
+
+    const actor = {
+      sub: session.user_id,
+      username: session.username,
+      role: session.role,
+      session_id: session.id,
+    };
+    await closeAttendanceSessionAcrossDays(c.env.DB, {
+      authSessionId: session.id,
+      lastActivityAt: session.last_activity_at,
+      startedAt: session.started_at,
       endedAt,
-      session.valid_for_date && session.valid_for_date !== today ? "date_expired" : "token_expired",
-      session.id,
-      today,
-      expiredBefore
-    ),
-    auditStatement(
-      c,
-      { sub: session.user_id, username: session.username, role: session.role },
-      "session_expired",
-      {
+      endReason: reason,
+      actor,
+      targetUserId: session.user_id,
+      targetUsername: session.username,
+      auditSessionId: session.id,
+    });
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `UPDATE auth_sessions
+         SET ended_at = ?, end_reason = ?
+         WHERE id = ? AND ended_at IS NULL`
+      ).bind(endedAt, reason, session.id),
+      auditStatement(c, actor, "session_expired", {
         targetUserId: session.user_id,
         targetUsername: session.username,
         branchId: session.branch_id,
         sessionId: session.id,
-        details: {
-          reason:
-            session.valid_for_date && session.valid_for_date !== today
-              ? "date_expired"
-              : "token_expired",
-        },
-      }
-    ),
-  ]);
-  await c.env.DB.batch(statements);
+        details: { reason },
+      }),
+    ]);
+  }
 }
 
 authRoutes.get("/substitute-branches", async (c) => {
@@ -354,6 +377,24 @@ authRoutes.post("/login", async (c) => {
         409
       );
     }
+    try {
+      await openAttendanceSegment(c.env.DB, {
+        authSessionId: session.sessionId,
+        userId: user.id,
+        branchId,
+        mode: "cashier",
+        startedAt: session.startedAt,
+      });
+    } catch (error) {
+      await c.env.DB.prepare(
+        `UPDATE auth_sessions
+         SET ended_at = ?, end_reason = 'attendance_setup_failed'
+         WHERE id = ? AND ended_at IS NULL`
+      )
+        .bind(new Date().toISOString(), session.sessionId)
+        .run();
+      throw error;
+    }
 
     return c.json({
       token: session.token,
@@ -421,6 +462,26 @@ authRoutes.post("/login", async (c) => {
       409
     );
   }
+  if (mode === "substitute") {
+    try {
+      await openAttendanceSegment(c.env.DB, {
+        authSessionId: session.sessionId,
+        userId: user.id,
+        branchId: ownerBranchId,
+        mode: "owner_substitute",
+        startedAt: session.startedAt,
+      });
+    } catch (error) {
+      await c.env.DB.prepare(
+        `UPDATE auth_sessions
+         SET ended_at = ?, end_reason = 'attendance_setup_failed'
+         WHERE id = ? AND ended_at IS NULL`
+      )
+        .bind(new Date().toISOString(), session.sessionId)
+        .run();
+      throw error;
+    }
+  }
 
   return c.json({
     token: session.token,
@@ -465,6 +526,17 @@ authRoutes.post("/logout", requireAuth, async (c) => {
       sessionId: user.session_id,
     }),
   ]);
+  await closeAttendanceSessionNow(c.env.DB, {
+    authSessionId: user.session_id,
+    endedAt,
+    endReason: "logout",
+    checkoutSource: "logout",
+    needsReview: false,
+    actor: user,
+    targetUserId: user.sub,
+    targetUsername: user.username,
+    auditSessionId: user.session_id,
+  });
   return c.json({ success: true });
 });
 
@@ -522,6 +594,17 @@ authRoutes.delete("/sessions/:id", requireAuth, requireOwner, async (c) => {
       endedAt
     ),
   ]);
+  await closeAttendanceSessionNow(c.env.DB, {
+    authSessionId: session.id,
+    endedAt,
+    endReason: "force_logout",
+    checkoutSource: "force_logout",
+    needsReview: false,
+    actor,
+    targetUserId: session.user_id,
+    targetUsername: session.username,
+    auditSessionId: session.id,
+  });
   return c.json({ success: true });
 });
 
@@ -613,6 +696,14 @@ authRoutes.put("/users/:id/branch-permissions", requireAuth, requireOwner, async
 
   const actor = c.get("user");
   const now = new Date().toISOString();
+  const { results: activeSessions } = await c.env.DB.prepare(
+    `SELECT s.id, s.user_id, u.username
+     FROM auth_sessions s
+     JOIN users u ON u.id = s.user_id
+     WHERE s.user_id = ? AND s.ended_at IS NULL`
+  )
+    .bind(userId)
+    .all<{ id: string; user_id: number; username: string }>();
   const statements = [
     c.env.DB.prepare(
       `UPDATE auth_sessions
@@ -642,6 +733,19 @@ authRoutes.put("/users/:id/branch-permissions", requireAuth, requireOwner, async
     }),
   ];
   await c.env.DB.batch(statements);
+  for (const session of activeSessions) {
+    await closeAttendanceSessionNow(c.env.DB, {
+      authSessionId: session.id,
+      endedAt: now,
+      endReason: "branch_permissions_changed",
+      checkoutSource: null,
+      needsReview: false,
+      actor,
+      targetUserId: session.user_id,
+      targetUsername: session.username,
+      auditSessionId: session.id,
+    });
+  }
   return c.json({ success: true, permissions });
 });
 
@@ -698,34 +802,31 @@ authRoutes.post("/absences", requireAuth, requireOwner, async (c) => {
     return c.json({ error: "Kasir aktif tidak ditemukan." }, 404);
   }
 
-  const actor = c.get("user");
-  const now = new Date().toISOString();
-  const statements = [
-    c.env.DB.prepare(
-      `INSERT INTO cashier_absences (user_id, absence_date, reason, marked_by, marked_at)
-       VALUES (?, ?, ?, ?, ?)`
-    ).bind(normalizedUserId, date, reason, actor.sub, now),
-  ];
-  if (date === jakartaDateKey()) {
-    statements.push(
-      c.env.DB.prepare(
-        `UPDATE auth_sessions
-         SET ended_at = ?, ended_by = ?, end_reason = 'cashier_absent'
-         WHERE user_id = ? AND mode = 'cashier' AND ended_at IS NULL`
-      ).bind(now, actor.sub, normalizedUserId)
-    );
+  const existingAbsence = await c.env.DB.prepare(
+    `SELECT id FROM cashier_absences
+     WHERE user_id = ? AND absence_date = ? AND cancelled_at IS NULL`
+  )
+    .bind(normalizedUserId, date)
+    .first();
+  if (existingAbsence) {
+    return c.json({ error: "Kasir sudah ditandai tidak hadir pada tanggal tersebut." }, 409);
   }
-  statements.push(
-    auditStatement(c, actor, "absence_marked", {
+
+  const actor = c.get("user");
+  try {
+    const result = await applyAttendanceStatus(c.env.DB, actor, {
+      userId: target.id,
+      targetUsername: target.username,
+      workDate: date,
+      status: "tidak_hadir",
+      reason: reason || "Ditandai tidak hadir oleh owner",
+    });
+    await attendanceAuditStatement(c.env.DB, actor, "absence_marked", {
       targetUserId: target.id,
       targetUsername: target.username,
       details: { date, reason },
-    })
-  );
-
-  try {
-    const results = await c.env.DB.batch(statements);
-    return c.json({ id: results[0]?.meta.last_row_id }, 201);
+    }).run();
+    return c.json({ id: result.absenceId }, 201);
   } catch (error) {
     if (isUniqueConstraintError(error)) {
       return c.json({ error: "Kasir sudah ditandai tidak hadir pada tanggal tersebut." }, 409);
@@ -866,74 +967,19 @@ authRoutes.delete("/absences/:id", requireAuth, requireOwner, async (c) => {
     }>();
 
   const actor = c.get("user");
-  const now = new Date().toISOString();
-  const statements = [
-    c.env.DB.prepare(
-      "UPDATE cashier_absences SET cancelled_at = ?, cancelled_by = ? WHERE id = ? AND cancelled_at IS NULL"
-    ).bind(now, actor.sub, absenceId),
-    c.env.DB.prepare(
-      `UPDATE substitute_assignments
-       SET cancelled_at = ?, cancelled_by = ?
-       WHERE absence_id = ? AND cancelled_at IS NULL`
-    ).bind(now, actor.sub, absenceId),
-  ];
-  if (assignment?.work_date === jakartaDateKey() && assignment.branch_id !== null) {
-    if (assignment.replacement_user_id !== null) {
-      statements.push(
-        c.env.DB.prepare(
-          `UPDATE auth_sessions
-           SET ended_at = ?, ended_by = ?, end_reason = 'substitution_cancelled'
-           WHERE user_id = ? AND branch_id = ? AND mode = 'cashier' AND ended_at IS NULL
-             AND NOT EXISTS (
-               SELECT 1 FROM user_branch_permissions p
-               WHERE p.user_id = auth_sessions.user_id
-                 AND p.branch_id = auth_sessions.branch_id
-             )`
-        ).bind(now, actor.sub, assignment.replacement_user_id, assignment.branch_id)
-      );
-    }
-  }
-  if (absence.absence_date === jakartaDateKey()) {
-    statements.push(
-      c.env.DB.prepare(
-        `UPDATE auth_sessions
-         SET ended_at = ?, ended_by = ?, end_reason = 'absence_cancelled'
-         WHERE mode = 'substitute' AND ended_at IS NULL
-           AND branch_id IN (
-             SELECT branch_id FROM user_branch_permissions WHERE user_id = ?
-           )
-           AND NOT EXISTS (
-             SELECT 1
-             FROM cashier_absences a
-             JOIN users absent_user ON absent_user.id = a.user_id
-             JOIN user_branch_permissions p ON p.user_id = a.user_id
-             WHERE p.branch_id = auth_sessions.branch_id
-               AND a.absence_date = ?
-               AND a.cancelled_at IS NULL
-               AND absent_user.is_active = 1
-           )`
-      ).bind(now, actor.sub, absence.user_id, absence.absence_date)
-    );
-  }
-  statements.push(
-    auditStatement(c, actor, "absence_cancelled", {
-      targetUserId: absence.user_id,
-      targetUsername: absence.username,
-      branchId: assignment?.branch_id,
-      details: { absence_id: absenceId, date: absence.absence_date },
-    })
-  );
-  if (assignment) {
-    statements.push(
-      auditStatement(c, actor, "substitute_cancelled", {
-        targetUserId: assignment.replacement_user_id,
-        targetUsername: assignment.username,
-        branchId: assignment.branch_id,
-        details: { assignment_id: assignment.id, absence_id: absenceId },
-      })
-    );
-  }
-  await c.env.DB.batch(statements);
+  await applyAttendanceStatus(c.env.DB, actor, {
+    userId: absence.user_id,
+    targetUsername: absence.username,
+    workDate: absence.absence_date,
+    status: "hadir",
+    reason: "Pembatalan penandaan tidak hadir",
+  });
+  await attendanceAuditStatement(c.env.DB, actor, "absence_cancelled", {
+    targetUserId: absence.user_id,
+    targetUsername: absence.username,
+    branchId: assignment?.branch_id,
+    details: { absence_id: absenceId, date: absence.absence_date },
+  }).run();
   return c.json({ success: true });
 });
 
@@ -967,6 +1013,27 @@ authRoutes.delete(
 
     const actor = c.get("user");
     const now = new Date().toISOString();
+    let affectedSessions: Array<{ id: string; user_id: number; username: string }> = [];
+    if (
+      assignment.work_date === jakartaDateKey() &&
+      assignment.branch_id !== null &&
+      assignment.replacement_user_id !== null
+    ) {
+      const { results } = await c.env.DB.prepare(
+        `SELECT s.id, s.user_id, u.username
+         FROM auth_sessions s
+         JOIN users u ON u.id = s.user_id
+         WHERE s.user_id = ? AND s.branch_id = ? AND s.mode = 'cashier'
+           AND s.ended_at IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM user_branch_permissions p
+             WHERE p.user_id = s.user_id AND p.branch_id = s.branch_id
+           )`
+      )
+        .bind(assignment.replacement_user_id, assignment.branch_id)
+        .all<{ id: string; user_id: number; username: string }>();
+      affectedSessions = results;
+    }
     const statements = [
       c.env.DB.prepare(
         "UPDATE substitute_assignments SET cancelled_at = ?, cancelled_by = ? WHERE id = ? AND cancelled_at IS NULL"
@@ -997,6 +1064,19 @@ authRoutes.delete(
       })
     );
     await c.env.DB.batch(statements);
+    for (const session of affectedSessions) {
+      await closeAttendanceSessionNow(c.env.DB, {
+        authSessionId: session.id,
+        endedAt: now,
+        endReason: "substitution_cancelled",
+        checkoutSource: null,
+        needsReview: false,
+        actor,
+        targetUserId: session.user_id,
+        targetUsername: session.username,
+        auditSessionId: session.id,
+      });
+    }
     return c.json({ success: true });
   }
 );
@@ -1203,8 +1283,18 @@ authRoutes.patch("/users/:id", requireAuth, requireOwner, async (c) => {
     nextBranchId !== user.branch_id;
   const deactivated = user.is_active === 1 && nextActive === 0;
   const statements: D1PreparedStatement[] = [];
+  let activeSessions: Array<{ id: string; user_id: number; username: string }> = [];
 
   if (primaryChanged || deactivated) {
+    const { results } = await c.env.DB.prepare(
+      `SELECT s.id, s.user_id, u.username
+       FROM auth_sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.user_id = ? AND s.ended_at IS NULL`
+    )
+      .bind(id)
+      .all<{ id: string; user_id: number; username: string }>();
+    activeSessions = results;
     statements.push(
       c.env.DB.prepare(
         `UPDATE auth_sessions
@@ -1270,5 +1360,21 @@ authRoutes.patch("/users/:id", requireAuth, requireOwner, async (c) => {
     );
   }
   await c.env.DB.batch(statements);
+  const sessionEndReason = primaryChanged
+    ? "branch_permissions_changed"
+    : "account_deactivated";
+  for (const session of activeSessions) {
+    await closeAttendanceSessionNow(c.env.DB, {
+      authSessionId: session.id,
+      endedAt: now,
+      endReason: sessionEndReason,
+      checkoutSource: null,
+      needsReview: false,
+      actor,
+      targetUserId: session.user_id,
+      targetUsername: session.username,
+      auditSessionId: session.id,
+    });
+  }
   return c.json({ success: true });
 });

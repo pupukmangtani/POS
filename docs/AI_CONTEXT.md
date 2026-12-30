@@ -24,19 +24,23 @@ Dokumen ini merangkum kondisi repository yang ditemukan saat audit. Spesifikasi 
 
 ## Skema database yang ditemukan
 
-Migrasi saat ini bernomor `0001` sampai `0007`. Ringkasan berikut menyorot kolom penting; detail skema tetap berada di file migrasi.
+Migrasi saat ini bernomor `0001` sampai `0008`; `0007` sudah diterapkan ke D1 online, sedangkan `0008` baru diterapkan dan diuji di D1 lokal. Ringkasan berikut menyorot kolom penting; detail skema tetap berada di file migrasi.
 
 | Tabel | Kolom/fungsi penting |
 | --- | --- |
 | `users` | `name`, `username`, `password_hash`, `role` (`owner`/`kasir`), `is_active`, `branch_id` |
 | `branches` | `name`, `address`, `phone`, `is_primary`, `is_active` |
 | `user_branch_permissions` | Izin tetap kasir per `user_id`/`branch_id`, `is_primary`, `granted_by`; migrasi mengisi cabang utama dari `users.branch_id` yang ada |
-| `auth_sessions` | `id`, `user_id`, `branch_id` nullable untuk owner normal, `mode`, `valid_for_date`, `started_at`, `ended_at`, `ended_by`, `end_reason`; indeks unik membatasi satu sesi aktif per akun dan per cabang |
-| `cashier_absences` | `user_id`, `absence_date` WIB, alasan, pemberi tanda, serta kolom pembatalan |
+| `auth_sessions` | `id`, `user_id`, `branch_id` nullable untuk owner normal, `mode`, `valid_for_date`, `started_at`, `last_activity_at`, `ended_at`, `ended_by`, `end_reason`; indeks unik membatasi satu sesi aktif per akun dan per cabang (`last_activity_at` dari migrasi `0008`, lokal) |
+| `cashier_absences` | `user_id`, `absence_date` WIB, alasan, pemberi tanda, serta kolom pembatalan; tetap menjadi kunci login/prasyarat pengganti dan disinkronkan dengan status absensi baru |
 | `substitute_assignments` | Absensi, `replacement_user_id`, `branch_id`, `work_date`, pemberi tugas, serta kolom pembatalan |
+| `branch_work_settings` | `branch_id` PK, `work_start_time`, `work_end_time`, `late_tolerance_minutes` 0-180, `work_days_mask` 1-127 (bit Senin-Minggu), `updated_by`, `updated_at` (migrasi `0008`, lokal) |
+| `attendance_days` | Satu baris per `user_id`/`work_date` WIB: `check_in_at`, `check_out_at`, `first_branch_id`, `last_branch_id`, `status`, `status_source`, `note`, `total_minutes`, `checkout_source`, `needs_review`, `updated_by` (migrasi `0008`, lokal) |
+| `attendance_sessions` | Segmen kehadiran per sesi auth: `branch_id`, `work_date`, `mode` (`cashier`/`owner_substitute`), `started_at`, `ended_at`, `end_reason`, `counted_for_attendance` (migrasi `0008`, lokal) |
+| `attendance_edits` | Riwayat koreksi: `attendance_day_id`, `user_id`, `field`, `old_value`, `new_value`, `reason`, `edited_by`, `edited_at` (migrasi `0008`, lokal) |
 | `audit_logs` | Snapshot aktor/target, action, cabang/sesi, `details_json`, dan waktu; API hanya menyediakan baca (dengan filter `action`, `branch_id`, `q`) dan pencatatan internal |
-| `notifications` | `recipient_user_id`, `recipient_role`, `branch_id`, `type`, `title`, `message`, `reference_type`, `reference_id`, `read_at`, `created_at` (migrasi `0007`, lokal) |
-| `approval_requests` | `request_type`, `status` (`pending`/`approved`/`rejected`/`cancelled`), `branch_id`, `requested_by`, `title`, `summary`, `payload_json`, `decided_by`, `decision_reason`, `decided_at` (migrasi `0007`, lokal) |
+| `notifications` | `recipient_user_id`, `recipient_role`, `branch_id`, `type`, `title`, `message`, `reference_type`, `reference_id`, `read_at`, `created_at` (migrasi `0007`, sudah online) |
+| `approval_requests` | `request_type`, `status` (`pending`/`approved`/`rejected`/`cancelled`), `branch_id`, `requested_by`, `title`, `summary`, `payload_json`, `decided_by`, `decision_reason`, `decided_at` (migrasi `0007`, sudah online) |
 | `categories` | `name` |
 | `products` | `category_id`, `name`, `sku`, `base_unit`, `stock_base` (kolom lama), `min_stock_base`, `cost_price_per_base`, `is_active` |
 | `product_units` | `product_id`, `unit_name`, `conversion_qty`, `sell_price` |
@@ -49,7 +53,7 @@ Migrasi saat ini bernomor `0001` sampai `0007`. Ringkasan berikut menyorot kolom
 | `expenses` | pengguna, judul, kategori, jumlah, waktu, `branch_id` |
 | `store_settings` | pasangan `key`/`value` |
 
-`0005_multi_branch.sql` membuat cabang utama, menyalin stok awal ke `branch_inventory`, dan mengaitkan catatan operasional yang sudah ada ke cabang utama. `0006_branch_sessions_and_audit.sql` menambah izin cabang kasir, sesi, absensi, pengganti, dan audit log. `products.stock_base` masih ada, tetapi stok operasional per cabang disimpan di `branch_inventory`. Jangan menganggap harga atau katalog saat ini sudah dipisah per cabang.
+`0005_multi_branch.sql` membuat cabang utama, menyalin stok awal ke `branch_inventory`, dan mengaitkan catatan operasional yang sudah ada ke cabang utama. `0006_branch_sessions_and_audit.sql` menambah izin cabang kasir, sesi, absensi, pengganti, dan audit log. `0007_notifications_and_approvals.sql` menambah notifikasi dan approval. `0008_attendance_foundation.sql` menambah fondasi absensi: `auth_sessions.last_activity_at` beserta backfill, pengaturan jam kerja per cabang, hari/sesi kehadiran, riwayat koreksi, serta backfill penandaan `cashier_absences` aktif menjadi `attendance_days` berstatus `tidak_hadir`. `products.stock_base` masih ada, tetapi stok operasional per cabang disimpan di `branch_inventory`. Jangan menganggap harga atau katalog saat ini sudah dipisah per cabang.
 
 ## Endpoint API dan akses
 
@@ -64,8 +68,13 @@ Semua endpoint selain login, opsi pengganti, dan health berada di bawah autentik
 | `GET /api/auth/users`, `POST /api/auth/users`, `PATCH /api/auth/users/:id` | Owner |
 | `GET /api/auth/sessions`, `DELETE /api/auth/sessions/:id` | Owner; daftar sesi aktif dan force logout |
 | `GET /api/auth/users/:id/branch-permissions`, `PUT /api/auth/users/:id/branch-permissions` | Owner; baca/ganti izin tetap kasir dan cabang utamanya |
-| `GET /api/auth/absences`, `POST /api/auth/absences`, `DELETE /api/auth/absences/:id` | Owner; daftar, tandai, dan batalkan absen |
+| `GET /api/auth/absences`, `POST /api/auth/absences`, `DELETE /api/auth/absences/:id` | Owner; daftar, tandai, dan batalkan absen; endpoint lama tetap bekerja dan disinkronkan dengan `attendance_days` |
 | `POST /api/auth/absences/:id/substitutions`, `DELETE /api/auth/absences/:id/substitutions/:assignmentId` | Owner; tugaskan atau batalkan pengganti |
+| `GET /api/attendance/me`, `POST /api/attendance/heartbeat` | Pengguna terautentikasi; `me` hanya mengembalikan data kehadiran milik sendiri, `heartbeat` memperbarui `last_activity_at` sesi secara throttled |
+| `GET /api/attendance/reports` | Owner; daftar dan ringkasan kehadiran dengan filter rentang maksimal 366 hari, `user_id`, `status`, `branch_id` |
+| `GET /api/attendance/days/:id`, `PATCH /api/attendance/days/:id` | Owner; detail hari beserta segmen/edit, serta koreksi status/jam/catatan dengan alasan wajib dan riwayat edit |
+| `PUT /api/attendance/status` | Owner; atur status kehadiran (`hadir`, `terlambat`, `izin`, `sakit`, `libur`, `setengah_hari`, `tidak_hadir`) dengan alasan wajib dan sinkronisasi kunci absen/pengganti |
+| `GET /api/attendance/settings`, `PUT /api/attendance/settings/:branchId` | Owner; baca/ubah jam mulai, jam selesai, toleransi 0-180 menit, dan `work_days_mask` 1-127 per cabang |
 | `GET /api/auth/audit-logs` | Owner; baca saja dengan filter opsional `action`, `branch_id`, `q`, `before_id`, `limit` |
 | `GET /api/notifications`, `POST /api/notifications/:id/read`, `POST /api/notifications/read-all` | Pengguna terautentikasi; notifikasi milik user/role |
 | `GET /api/approvals`, `POST /api/approvals`, `POST /api/approvals/:id/cancel` | Pengguna terautentikasi; kasir hanya melihat/membatalkan miliknya, HPP disaring dari `payload_json` |
@@ -101,7 +110,14 @@ Pengaturan UI dibatasi untuk owner, tetapi `GET /api/settings` pada API hanya me
 - Role yang didukung adalah `owner` dan `kasir`; pengguna memiliki `is_active`.
 - Izin tetap kasir dapat mencakup banyak cabang dengan tepat satu cabang utama; `users.branch_id` tetap diselaraskan sebagai cabang utama untuk kompatibilitas.
 - Penugasan pengganti kasir berlaku hanya pada tanggal absensi di zona `Asia/Jakarta`; kasir yang sedang ditandai tidak hadir ditolak saat login dan saat memakai sesi.
-- Audit login/logout, force logout, perubahan izin, absensi, pengganti, dan pembatalannya dicatat di `audit_logs`; route API tidak menyediakan edit atau hapus log.
+- Jam kerja default Senin-Sabtu `08:00-17:00` WIB, `work_days_mask` default `63`, dan toleransi keterlambatan default `30` menit. Owner dapat mengubah per cabang; perubahan hanya berlaku untuk absensi berikutnya dan tidak menghitung ulang absensi lama.
+- Login pertama kasir pada suatu tanggal WIB membuka hari kehadiran; login pertama pada hari libur jadwal cabang tetap dicatat sebagai hari kerja tambahan berstatus `hadir`. Logout terakhir menjadi check-out; pindah cabang pada hari yang sama tetap satu `attendance_days` dengan semua segmen cabang tercatat.
+- Browser ditutup tanpa logout atau sesi kasir melewati tengah malam WIB ditutup memakai `last_activity_at` (dibatasi akhir hari `work_date`; jika aktivitas melewati tengah malam memakai batas `00:00` WIB), ditandai perkiraan dengan `needs_review=1`, dan sesi lama diakhiri sehingga kasir perlu login ulang. Force logout memakai waktu force logout sebagai jam keluar.
+- Owner Mode Pengganti dicatat sebagai segmen `owner_substitute` dengan `counted_for_attendance=0`, tidak membuat `attendance_days`, dan tidak dihitung dalam gaji.
+- Status `izin`, `sakit`, dan `tidak_hadir` mengunci login kasir pada tanggal tersebut dan disinkronkan ke `cashier_absences`; `setengah_hari` dan `libur` tidak mengunci login. Perubahan status/kunci membatalkan penugasan pengganti terkait dan menutup sesi yang tidak lagi berhak.
+- Keterlambatan dihitung dari cabang login pertama pada hari itu memakai jam mulai dan toleransi cabang tersebut. Bobot gaji untuk Tahap 2C: `hadir`/`terlambat` = 1, `setengah_hari` = 0.5, `izin`/`sakit`/`tidak_hadir` = 0; libur mingguan terjadwal tidak masuk hari kerja wajib, libur toko mendadak pada hari kerja dianggap 1 hari, gaji per shift = satu hari hadir satu shift, dan lembur/potongan manual dilakukan owner.
+- Semua timestamp kejadian disimpan ISO UTC; `work_date` dan filter tanggal eksplisit `YYYY-MM-DD` WIB. Jangan memfilter timestamp UTC dengan `substr(created_at, 1, 10)`.
+- Audit login/logout, force logout, perubahan izin, absensi, pengganti, dan pembatalannya dicatat di `audit_logs`; route API tidak menyediakan edit atau hapus log. Action absensi baru mencakup `attendance_status_set`, `attendance_corrected`, `attendance_session_closed`, dan `attendance_settings_updated`.
 - Katalog produk, kategori, `product_units.sell_price`, `products.cost_price_per_base`, dan `min_stock_base` berada di tingkat global pada skema saat ini.
 - Stok cabang dicatat di `branch_inventory` dalam satuan dasar (`base_unit`). Kuantitas penjualan yang mengurangi stok adalah `qty * conversion_qty`; pergerakan dicatat di `stock_movements`.
 - `transaction_items.unit_cost` menyimpan snapshot biaya per item. HPP dan biaya item tidak disertakan pada respons produk/detail transaksi untuk kasir.
@@ -117,11 +133,12 @@ Pengaturan UI dibatasi untuk owner, tetapi `GET /api/settings` pada API hanya me
 - Login menggunakan JWT HMAC-SHA256 dan verifikasi hash kata sandi PBKDF2 melalui Web Crypto API.
 - JWT membawa `session_id`, `branch_id`, `mode`, dan tanggal bila akses terbatas tanggal; server memvalidasi sesi aktif sebelum menerima token.
 - `auth_sessions` membatasi satu sesi aktif per akun dan satu sesi aktif per cabang. Owner normal memiliki sesi dengan `branch_id` null sehingga tidak menempati cabang.
-- Logout dan force logout mengakhiri sesi sehingga token terkait ditolak middleware.
+- Logout dan force logout mengakhiri sesi sehingga token terkait ditolak middleware; hook yang sama menutup segmen kehadiran terkait.
+- `auth_sessions.last_activity_at` diperbarui dari aktivitas API terautentikasi maksimal sekali per 5 menit; endpoint `POST /api/attendance/heartbeat` disediakan untuk client Tahap 2B. Sesi kasir dari tanggal WIB sebelumnya, sesi `valid_for_date` kedaluwarsa, dan token expired dengan signature valid ditutup beserta segmen kehadirannya lalu request ditolak `401` agar login ulang.
 - Client menyimpan token di penyimpanan browser, memanggil `POST /api/auth/logout` saat keluar, dan menampilkan pemberitahuan sesi berakhir setelah respons `401`.
 - Kasir memakai izin tetap atau penugasan pengganti hari ini; tanpa cabang pilihan, cabang utama digunakan. Jika cabang tidak dapat ditentukan, login mengembalikan `409` dengan `code: BRANCH_SELECTION_REQUIRED` dan daftar cabang yang ditampilkan UI untuk dipilih.
 - Owner mode normal memilih cabang aktif melalui `X-Branch-Id` yang divalidasi. Owner Mode Pengganti memakai cabang dari sesi dan tidak mempercayai header client; UI menampilkan cabang tersebut terkunci.
-- Owner Mode Pengganti hanya dapat login setelah owner mode normal menandai kasir aktif tidak hadir pada cabang dan tanggal WIB terkait. Tanpa prasyarat ketidakhadiran kasir tersebut, login Mode Pengganti ditolak. Alur absensi lebih dahulu lalu Mode Pengganti ini telah diuji di production dan berjalan sesuai persyaratan bisnis.
+- Owner Mode Pengganti hanya dapat login setelah owner mode normal menandai kasir aktif tidak hadir pada cabang dan tanggal WIB terkait. Tanpa prasyarat ketidakhadiran kasir tersebut, login Mode Pengganti ditolak. Alur absensi lebih dahulu lalu Mode Pengganti ini telah diuji di production dan berjalan sesuai persyaratan bisnis. Sesi pengganti owner tidak dihitung sebagai kehadiran/gaji kasir dan tidak membuat `attendance_days`.
 - Token lama yang tidak memiliki sesi server tidak berlaku setelah backend Tahap 1A digunakan; pengguna perlu login ulang.
 
 ## Perintah lokal, build, migrasi, dan deploy
