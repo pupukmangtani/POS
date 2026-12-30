@@ -100,15 +100,19 @@
   atomik, stok negatif diblokir, void idempoten, serta detail transaksi kasir
   dibatasi ke hari dan cabang sesi. `products.cost_price_per_base` dipertahankan
   untuk kompatibilitas, tetapi tidak lagi menjadi sumber HPP checkout.
-- Backend pembelian terstruktur Tahap 3C1 sudah diimplementasikan serta
-  diverifikasi lokal; migration `0012_structured_purchases.sql` belum diterapkan
-  ke production. UI Tahap 3C2 belum dikerjakan. Pengajuan kasir/pengganti tidak
+- Backend pembelian terstruktur Tahap 3C1 sudah production: commit kode
+  `f8a1214`, migration `0012_structured_purchases.sql` applied online, Version
+  ID `c3c1bf52-8e13-492c-b0d7-85161b8ccd98`. Supplier, pembelian, dan item
+  pembelian masih kosong pada verifikasi rilis. UI Tahap 3C2 belum dikerjakan.
+  Pengajuan kasir/pengganti tidak
   menerima harga beli, dan hanya owner normal yang dapat mengisi harga,
   menyetujui, atau menolak. Approval memperbarui stok dan HPP weighted-average
   cabang secara atomik; ongkir menjadi pengeluaran terpisah dan saldo utang
   supplier ikut diperbarui dalam batch yang sama. Movement pembelian memakai
   tipe stok masuk `in` dan ditautkan melalui `purchase_id`; stok masuk manual
-  tetap tidak memiliki `purchase_id`.
+  tetap tidak memiliki `purchase_id`. Endpoint stok langsung owner masih
+  sementara sampai UI 3C2 menggantikannya. Harga/katalog approval serta
+  pengeluaran kasir/koreksi menunggu substage berikutnya.
   Harga/katalog approval dan pengeluaran kasir/koreksi masih menunggu substage
   berikutnya.
 - Tahap 2C2 UI gaji sudah production dan smoke test manual dinyatakan aman.
