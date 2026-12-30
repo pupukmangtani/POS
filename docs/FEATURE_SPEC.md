@@ -79,6 +79,24 @@
 - Kategori produk bersifat global.
 - HPP hanya boleh dikirim ke akun owner dan tidak boleh dikirim ke kasir.
 
+### Keputusan implementasi Tahap 3
+- Baseline awal HPP per cabang disalin dari `products.cost_price_per_base`
+  lama dan ditandai sebagai nilai pembukaan perkiraan; nilai NULL atau negatif
+  diperlakukan sebagai 0. Stok lama tidak berubah dan stok global tidak disalin
+  ke cabang lain.
+- Stok negatif diblokir pada substage transaksi atomik 3B.
+- HPP pembelian memakai harga beli bersih per barang setelah diskon.
+  Ongkir tidak dialokasikan ke HPP dan dicatat terpisah sebagai pengeluaran
+  operasional.
+- Pembelian yang sudah disetujui tidak diedit atau dihapus; koreksi memakai
+  transaksi pembalik. Retur pemasok/pelanggan berada di luar scope Tahap 3.
+- Tahap 3A lokal menambahkan migration `0010_branch_inventory_cost.sql` dan
+  helper murni `src/worker/lib/inventory.ts`. Sampai Tahap 3B, checkout tetap
+  memakai HPP global lama; pembelian dan approval terstruktur belum dikerjakan
+  dan menunggu Tahap 3C.
+- Tahap 2C2 UI gaji sudah production dan smoke test manual dinyatakan aman.
+  Tahap 3A belum production.
+
 ## Pengeluaran
 - Kategori pengeluaran minimal: pembelian stok, operasional, transport,
   gaji, dan lain-lain.
