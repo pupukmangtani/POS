@@ -214,3 +214,48 @@ export interface Expense {
   notes: string;
   created_at: string;
 }
+
+export type ApprovalRequestType =
+  | "stock_purchase"
+  | "stock_adjustment"
+  | "price_change"
+  | "new_product"
+  | "new_category"
+  | "general";
+
+export type ApprovalStatus = "pending" | "approved" | "rejected" | "cancelled";
+
+export interface NotificationItem {
+  id: number;
+  recipient_user_id: number | null;
+  recipient_role: UserRole;
+  branch_id: number | null;
+  branch_name: string | null;
+  type: string;
+  title: string;
+  message: string;
+  reference_type: string | null;
+  reference_id: string | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface ApprovalRequest {
+  id: number;
+  request_type: ApprovalRequestType;
+  status: ApprovalStatus;
+  branch_id: number | null;
+  branch_name: string | null;
+  requested_by: number;
+  requested_by_name: string;
+  requested_by_username: string;
+  title: string;
+  summary: string;
+  payload_json: string;
+  decided_by: number | null;
+  decided_by_name: string | null;
+  decision_reason: string | null;
+  decided_at: string | null;
+  created_at: string;
+  updated_at: string;
+}

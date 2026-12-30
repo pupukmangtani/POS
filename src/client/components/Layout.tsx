@@ -11,8 +11,10 @@ import {
   Download,
   Menu,
   X,
+  ClipboardCheck,
 } from "lucide-react";
 import type { Branch, User } from "../types";
+import { NotificationBell } from "./NotificationBell";
 
 export type NavTab =
   | "dashboard"
@@ -21,6 +23,7 @@ export type NavTab =
   | "kasbon"
   | "transactions"
   | "expenses"
+  | "approvals"
   | "settings";
 
 interface LayoutProps {
@@ -31,6 +34,7 @@ interface LayoutProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   onLogout: () => void;
+  notificationRefreshSignal?: number;
   children: ReactNode;
 }
 
@@ -47,6 +51,7 @@ export function Layout({
   activeTab,
   onSelectTab,
   onLogout,
+  notificationRefreshSignal = 0,
   children,
 }: LayoutProps) {
   const isOwner = user.role === "owner";
@@ -92,6 +97,12 @@ export function Layout({
       shortLabel: "Riwayat",
       icon: ReceiptText,
     },
+    {
+      id: "approvals",
+      label: isOwner ? "Kotak Approval" : "Pengajuan Saya",
+      shortLabel: "Approval",
+      icon: ClipboardCheck,
+    },
     ...(isOwner
       ? [
           { id: "expenses" as const, label: "Pengeluaran Kios", shortLabel: "Biaya", icon: Wallet },
@@ -109,16 +120,23 @@ export function Layout({
     <div className="flex min-h-screen bg-[#F8FAFC] text-[#0F172A]">
       {/* Desktop Sidebar */}
       <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200/80 bg-[#0D3B1E] text-white lg:flex">
-        <div className="flex items-center gap-3 border-b border-white/10 px-5 py-5">
-          <img
-            src="/mangtani_logo.png"
-            alt="Mangtani"
-            className="h-11 w-11 rounded-full bg-white p-0.5 object-contain shadow-xs"
-          />
-          <div>
-            <h1 className="text-base font-extrabold tracking-tight text-white">MANGTANI</h1>
-            <p className="text-[11px] font-medium text-[#F4C414]">Tumbuh Bersama Petani</p>
+        <div className="flex items-center justify-between gap-2 border-b border-white/10 px-5 py-5">
+          <div className="flex items-center gap-3">
+            <img
+              src="/mangtani_logo.png"
+              alt="Mangtani"
+              className="h-11 w-11 rounded-full bg-white p-0.5 object-contain shadow-xs"
+            />
+            <div>
+              <h1 className="text-base font-extrabold tracking-tight text-white">MANGTANI</h1>
+              <p className="text-[11px] font-medium text-[#F4C414]">Tumbuh Bersama Petani</p>
+            </div>
           </div>
+          <NotificationBell
+            variant="dark"
+            refreshSignal={notificationRefreshSignal}
+            onOpenApprovals={() => onSelectTab("approvals")}
+          />
         </div>
 
         <div className="border-b border-white/10 px-4 py-3">
@@ -225,6 +243,11 @@ export function Layout({
                   Install
                 </button>
               )}
+              <NotificationBell
+                variant="light"
+                refreshSignal={notificationRefreshSignal}
+                onOpenApprovals={() => onSelectTab("approvals")}
+              />
               {canSwitchBranch && (
                 <button
                   onClick={() => onSelectTab(activeTab === "settings" ? "dashboard" : "settings")}
@@ -274,8 +297,8 @@ export function Layout({
       </div>
 
       {/* Mobile/Tablet Bottom Navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-2 py-1.5 backdrop-blur-md lg:hidden">
-        <div className="mx-auto flex max-w-lg items-center justify-around">
+      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-1 py-1.5 backdrop-blur-md lg:hidden">
+        <div className="mx-auto flex max-w-lg items-center justify-around gap-0.5">
           {mobileNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -286,26 +309,26 @@ export function Layout({
                   onSelectTab(item.id);
                   setMobileMenuOpen(false);
                 }}
-                className={`flex min-w-[56px] flex-col items-center gap-0.5 rounded-xl px-2.5 py-1.5 text-[11px] font-medium transition ${
+                className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-medium transition sm:px-2.5 sm:text-[11px] ${
                   active ? "bg-[#14532D]/10 font-bold text-[#14532D]" : "text-slate-500"
                 }`}
               >
-                <Icon className="h-5 w-5" />
-                <span>{item.shortLabel}</span>
+                <Icon className="h-5 w-5 shrink-0" />
+                <span className="max-w-full truncate">{item.shortLabel}</span>
               </button>
             );
           })}
           {isOwner && (
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className={`flex min-w-[56px] flex-col items-center gap-0.5 rounded-xl px-2.5 py-1.5 text-[11px] font-medium transition ${
-                ["transactions", "expenses", "settings"].includes(activeTab)
+              className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-medium transition sm:px-2.5 sm:text-[11px] ${
+                ["transactions", "approvals", "expenses", "settings"].includes(activeTab)
                   ? "bg-[#14532D]/10 font-bold text-[#14532D]"
                   : "text-slate-500"
               }`}
             >
-              <Menu className="h-5 w-5" />
-              <span>Lainnya</span>
+              <Menu className="h-5 w-5 shrink-0" />
+              <span className="max-w-full truncate">Lainnya</span>
             </button>
           )}
         </div>

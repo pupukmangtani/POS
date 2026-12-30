@@ -24,7 +24,7 @@ Dokumen ini merangkum kondisi repository yang ditemukan saat audit. Spesifikasi 
 
 ## Skema database yang ditemukan
 
-Migrasi saat ini bernomor `0001` sampai `0006`. Ringkasan berikut menyorot kolom penting; detail skema tetap berada di file migrasi.
+Migrasi saat ini bernomor `0001` sampai `0007`. Ringkasan berikut menyorot kolom penting; detail skema tetap berada di file migrasi.
 
 | Tabel | Kolom/fungsi penting |
 | --- | --- |
@@ -34,7 +34,9 @@ Migrasi saat ini bernomor `0001` sampai `0006`. Ringkasan berikut menyorot kolom
 | `auth_sessions` | `id`, `user_id`, `branch_id` nullable untuk owner normal, `mode`, `valid_for_date`, `started_at`, `ended_at`, `ended_by`, `end_reason`; indeks unik membatasi satu sesi aktif per akun dan per cabang |
 | `cashier_absences` | `user_id`, `absence_date` WIB, alasan, pemberi tanda, serta kolom pembatalan |
 | `substitute_assignments` | Absensi, `replacement_user_id`, `branch_id`, `work_date`, pemberi tugas, serta kolom pembatalan |
-| `audit_logs` | Snapshot aktor/target, action, cabang/sesi, `details_json`, dan waktu; API hanya menyediakan baca dan pencatatan internal |
+| `audit_logs` | Snapshot aktor/target, action, cabang/sesi, `details_json`, dan waktu; API hanya menyediakan baca (dengan filter `action`, `branch_id`, `q`) dan pencatatan internal |
+| `notifications` | `recipient_user_id`, `recipient_role`, `branch_id`, `type`, `title`, `message`, `reference_type`, `reference_id`, `read_at`, `created_at` (migrasi `0007`, lokal) |
+| `approval_requests` | `request_type`, `status` (`pending`/`approved`/`rejected`/`cancelled`), `branch_id`, `requested_by`, `title`, `summary`, `payload_json`, `decided_by`, `decision_reason`, `decided_at` (migrasi `0007`, lokal) |
 | `categories` | `name` |
 | `products` | `category_id`, `name`, `sku`, `base_unit`, `stock_base` (kolom lama), `min_stock_base`, `cost_price_per_base`, `is_active` |
 | `product_units` | `product_id`, `unit_name`, `conversion_qty`, `sell_price` |
@@ -64,7 +66,10 @@ Semua endpoint selain login, opsi pengganti, dan health berada di bawah autentik
 | `GET /api/auth/users/:id/branch-permissions`, `PUT /api/auth/users/:id/branch-permissions` | Owner; baca/ganti izin tetap kasir dan cabang utamanya |
 | `GET /api/auth/absences`, `POST /api/auth/absences`, `DELETE /api/auth/absences/:id` | Owner; daftar, tandai, dan batalkan absen |
 | `POST /api/auth/absences/:id/substitutions`, `DELETE /api/auth/absences/:id/substitutions/:assignmentId` | Owner; tugaskan atau batalkan pengganti |
-| `GET /api/auth/audit-logs` | Owner; baca saja |
+| `GET /api/auth/audit-logs` | Owner; baca saja dengan filter opsional `action`, `branch_id`, `q`, `before_id`, `limit` |
+| `GET /api/notifications`, `POST /api/notifications/:id/read`, `POST /api/notifications/read-all` | Pengguna terautentikasi; notifikasi milik user/role |
+| `GET /api/approvals`, `POST /api/approvals`, `POST /api/approvals/:id/cancel` | Pengguna terautentikasi; kasir hanya melihat/membatalkan miliknya, HPP disaring dari `payload_json` |
+| `POST /api/approvals/:id/decide` | Owner; setujui atau tolak (penolakan wajib alasan), guard atomik `status = 'pending'` |
 | `GET /api/branches` | Owner mode normal melihat semua cabang aktif; kasir dan owner pengganti hanya melihat cabang sesi |
 | `POST /api/branches` | Owner |
 | `GET /api/categories` | Pengguna terautentikasi |

@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { AppEnv } from "./middleware/auth";
+import { approvalRoutes } from "./routes/approvals";
 import { authRoutes } from "./routes/auth";
 import { branchRoutes } from "./routes/branches";
 import { customerRoutes } from "./routes/customers";
@@ -32,6 +33,7 @@ app.get("/api/health", (c) => {
 });
 
 app.route("/api/auth", authRoutes);
+app.route("/api", approvalRoutes);
 app.route("/api", branchRoutes);
 app.route("/api", productRoutes);
 app.route("/api", customerRoutes);

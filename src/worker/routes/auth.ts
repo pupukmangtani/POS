@@ -510,6 +510,17 @@ authRoutes.delete("/sessions/:id", requireAuth, requireOwner, async (c) => {
       branchId: session.branch_id,
       sessionId,
     }),
+    c.env.DB.prepare(
+      `INSERT INTO notifications
+       (recipient_user_id, recipient_role, branch_id, type, title, message,
+        reference_type, reference_id, created_at)
+       VALUES (NULL, 'owner', ?, 'force_logout', 'Force logout sesi', ?, 'session', ?, ?)`
+    ).bind(
+      session.branch_id,
+      `${actor.name} memaksa logout akun ${session.username}.`,
+      sessionId,
+      endedAt
+    ),
   ]);
   return c.json({ success: true });
 });
@@ -1002,29 +1013,46 @@ authRoutes.get("/audit-logs", requireAuth, requireOwner, async (c) => {
     return c.json({ error: "before_id tidak valid." }, 400);
   }
 
-  const { results } =
-    beforeId === null
-      ? await c.env.DB.prepare(
-          `SELECT id, actor_user_id, actor_username, actor_role, action,
-                  target_user_id, target_username, branch_id, session_id,
-                  details_json, created_at
-           FROM audit_logs
-           ORDER BY id DESC
-           LIMIT ?`
-        )
-          .bind(limit)
-          .all()
-      : await c.env.DB.prepare(
-          `SELECT id, actor_user_id, actor_username, actor_role, action,
-                  target_user_id, target_username, branch_id, session_id,
-                  details_json, created_at
-           FROM audit_logs
-           WHERE id < ?
-           ORDER BY id DESC
-           LIMIT ?`
-        )
-          .bind(beforeId, limit)
-          .all();
+  const action = c.req.query("action")?.trim() || "";
+  const query = c.req.query("q")?.trim() || "";
+  const branchIdRaw = c.req.query("branch_id")?.trim() || "";
+  const conditions: string[] = [];
+  const binds: unknown[] = [];
+
+  if (beforeId !== null) {
+    conditions.push("id < ?");
+    binds.push(beforeId);
+  }
+  if (action && action !== "all") {
+    conditions.push("action = ?");
+    binds.push(action);
+  }
+  if (branchIdRaw) {
+    const branchId = positiveId(branchIdRaw);
+    if (!branchId) return c.json({ error: "branch_id tidak valid." }, 400);
+    conditions.push("branch_id = ?");
+    binds.push(branchId);
+  }
+  if (query) {
+    const pattern = `%${query}%`;
+    conditions.push(
+      "(actor_username LIKE ? OR COALESCE(target_username, '') LIKE ? OR action LIKE ? OR details_json LIKE ?)"
+    );
+    binds.push(pattern, pattern, pattern, pattern);
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, actor_user_id, actor_username, actor_role, action,
+            target_user_id, target_username, branch_id, session_id,
+            details_json, created_at
+     FROM audit_logs
+     ${whereClause}
+     ORDER BY id DESC
+     LIMIT ?`
+  )
+    .bind(...binds, limit)
+    .all();
   return c.json({ logs: results });
 });
 

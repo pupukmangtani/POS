@@ -55,6 +55,10 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   substitute_assigned: "Pengganti Ditugaskan",
   substitute_cancelled: "Pengganti Dibatalkan",
   user_deactivated: "Akun Dinonaktifkan",
+  approval_requested: "Pengajuan Baru",
+  approval_approved: "Pengajuan Disetujui",
+  approval_rejected: "Pengajuan Ditolak",
+  approval_cancelled: "Pengajuan Dibatalkan",
 };
 
 const AUDIT_ACTION_STYLES: Record<string, string> = {
@@ -69,6 +73,10 @@ const AUDIT_ACTION_STYLES: Record<string, string> = {
   substitute_assigned: "bg-emerald-100 text-emerald-800",
   substitute_cancelled: "bg-slate-200 text-slate-700",
   user_deactivated: "bg-red-100 text-red-700",
+  approval_requested: "bg-amber-100 text-amber-800",
+  approval_approved: "bg-emerald-100 text-emerald-800",
+  approval_rejected: "bg-red-100 text-red-700",
+  approval_cancelled: "bg-slate-200 text-slate-700",
 };
 
 function formatAuditDetails(detailsJson: string): string {
@@ -168,6 +176,8 @@ export function SettingsPage({
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditLoadingMore, setAuditLoadingMore] = useState(false);
   const [auditHasMore, setAuditHasMore] = useState(false);
+  const [auditActionFilter, setAuditActionFilter] = useState("all");
+  const [auditSearch, setAuditSearch] = useState("");
 
   function showFeedback(kind: "success" | "error", text: string) {
     setFeedback({ kind, text });
@@ -578,13 +588,17 @@ export function SettingsPage({
 
   // ---------- Audit handlers ----------
 
-  async function loadAudit(reset: boolean) {
+  async function loadAudit(reset: boolean, overrides?: { action?: string; q?: string }) {
     const beforeId = reset || auditLogs.length === 0 ? null : auditLogs[auditLogs.length - 1].id;
+    const action = overrides?.action ?? auditActionFilter;
+    const q = overrides?.q ?? auditSearch;
     if (reset) setAuditLoading(true);
     else setAuditLoadingMore(true);
     try {
       const params = new URLSearchParams({ limit: "50" });
       if (beforeId !== null) params.set("before_id", String(beforeId));
+      if (action && action !== "all") params.set("action", action);
+      if (q.trim()) params.set("q", q.trim());
       const res = await apiFetch<{ logs: AuditLog[] }>(`/api/auth/audit-logs?${params.toString()}`);
       if (reset) setAuditLogs(res.logs);
       else setAuditLogs((prev) => [...prev, ...res.logs]);
@@ -1399,6 +1413,42 @@ export function SettingsPage({
             >
               <RefreshCw className={`h-3.5 w-3.5 ${auditLoading ? "animate-spin" : ""}`} />
               Muat Ulang
+            </button>
+          </div>
+
+          <div className="mb-4 flex flex-col gap-2 sm:flex-row">
+            <input
+              type="text"
+              value={auditSearch}
+              onChange={(e) => setAuditSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void loadAudit(true);
+              }}
+              placeholder="Cari username, aksi, atau detail..."
+              className="min-h-[36px] flex-1 rounded-xl border border-slate-200 px-3 text-xs font-medium text-slate-800"
+            />
+            <select
+              value={auditActionFilter}
+              onChange={(e) => {
+                const next = e.target.value;
+                setAuditActionFilter(next);
+                void loadAudit(true, { action: next });
+              }}
+              className="min-h-[36px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700"
+            >
+              <option value="all">Semua Aksi</option>
+              {Object.entries(AUDIT_ACTION_LABELS).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => void loadAudit(true)}
+              className="min-h-[36px] rounded-xl bg-[#14532D] px-3.5 text-xs font-bold text-white hover:bg-[#0D3B1E]"
+            >
+              Filter
             </button>
           </div>
 

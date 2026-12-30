@@ -15,6 +15,7 @@ import { KasbonPage } from "./pages/KasbonPage";
 import { ProductsPage } from "./pages/ProductsPage";
 import { TransactionsPage } from "./pages/TransactionsPage";
 import { ExpensesPage } from "./pages/ExpensesPage";
+import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
 export function App() {
@@ -26,6 +27,7 @@ export function App() {
   const [activeBranchId, setActiveBranchId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>("pos");
   const [settings, setSettings] = useState<Partial<StoreSettings>>({});
+  const [notificationRefreshSignal, setNotificationRefreshSignal] = useState(0);
 
   async function loadBranches(currentUser: User) {
     setBranchReady(false);
@@ -181,6 +183,7 @@ export function App() {
       activeTab={activeTab}
       onSelectTab={setActiveTab}
       onLogout={handleLogout}
+      notificationRefreshSignal={notificationRefreshSignal}
     >
       <div key={activeBranchId}>
         {activeTab === "dashboard" && user.role === "owner" && <DashboardPage />}
@@ -193,6 +196,14 @@ export function App() {
         {activeTab === "kasbon" && <KasbonPage user={user} settings={settings} />}
         {activeTab === "products" && <ProductsPage user={user} />}
         {activeTab === "transactions" && <TransactionsPage user={user} settings={settings} />}
+        {activeTab === "approvals" && (
+          <ApprovalsPage
+            user={user}
+            branches={branches}
+            activeBranchId={activeBranchId}
+            onChanged={() => setNotificationRefreshSignal((n) => n + 1)}
+          />
+        )}
         {activeTab === "expenses" && user.role === "owner" && <ExpensesPage />}
         {activeTab === "settings" &&
           user.role === "owner" &&
