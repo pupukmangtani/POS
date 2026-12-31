@@ -1,0 +1,4 @@
+- Jawab singkat, langsung ke inti, tanpa basa-basi atau ringkasan ulang.
+- Saat menulis kode, tampilkan hanya fungsi/blok yang berubah atau format diff; jangan cetak ulang file utuh kecuali diminta.
+- Baca hanya bagian baris yang relevan (gunakan pencarian simbol/teks dulu), hindari memindai seluruh repo.
+- Gunakan konvensi proyek yang sudah ada tanpa menambah dependensi baru kecuali diminta.
