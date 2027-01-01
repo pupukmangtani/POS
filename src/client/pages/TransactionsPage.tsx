@@ -10,7 +10,9 @@ interface TransactionsPageProps {
 }
 
 export function TransactionsPage({ user, settings }: TransactionsPageProps) {
-  const isOwner = user.role === "owner";
+  // Void dan tampilan riwayat penuh hanya untuk owner mode normal;
+  // owner Mode Pengganti diperlakukan seperti kasir.
+  const isOwner = user.role === "owner" && user.mode === "normal";
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [search, setSearch] = useState("");

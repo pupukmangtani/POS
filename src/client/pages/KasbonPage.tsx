@@ -483,7 +483,7 @@ export function KasbonPage({ user, settings }: KasbonPageProps) {
                 placeholder="Alamat / Blok Lahan"
                 className="min-h-[42px] w-full rounded-xl border border-slate-200 px-3.5 text-sm outline-none focus:border-[#14532D]"
               />
-              {user.role === "owner" && (
+              {user.role === "owner" && user.mode === "normal" && (
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-500">
                     Limit Kasbon (Rp, 0 = tanpa batas)

@@ -165,6 +165,27 @@ export function App() {
     };
   }, [user, branchReady, activeBranchId]);
 
+  // Guard tambahan: owner Mode Pengganti memakai permukaan kasir. Jika tab
+  // owner-only masih aktif (state tersisa), alihkan ke POS sebelum halaman
+  // owner dirender; guard render di bawah tetap mencegah mount/API owner-only.
+  useEffect(() => {
+    if (!user) return;
+    const ownerNormal = user.role === "owner" && user.mode === "normal";
+    const ownerOnlyTabs: NavTab[] = [
+      "dashboard",
+      "attendance",
+      "payroll",
+      "expenses",
+      "settings",
+    ];
+    const cashierOnlyTabs: NavTab[] = ["my-attendance", "my-payroll"];
+    if (!ownerNormal && ownerOnlyTabs.includes(activeTab)) {
+      setActiveTab("pos");
+    } else if (user.role !== "kasir" && cashierOnlyTabs.includes(activeTab)) {
+      setActiveTab("pos");
+    }
+  }, [user, activeTab]);
+
   if (checkingAuth) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC]">
@@ -259,7 +280,9 @@ export function App() {
       pendingPurchaseCount={pendingPurchaseCount}
     >
       <div key={activeBranchId}>
-        {activeTab === "dashboard" && user.role === "owner" && <DashboardPage />}
+        {activeTab === "dashboard" &&
+          user.role === "owner" &&
+          user.mode === "normal" && <DashboardPage />}
         {activeTab === "pos" && (
           <PosPage
             settings={settings}
@@ -300,7 +323,9 @@ export function App() {
             <PayrollPage branches={branches} activeBranchId={activeBranchId} />
           )}
         {activeTab === "my-payroll" && user.role === "kasir" && <MyPayrollPage user={user} />}
-        {activeTab === "expenses" && user.role === "owner" && <ExpensesPage />}
+        {activeTab === "expenses" &&
+          user.role === "owner" &&
+          user.mode === "normal" && <ExpensesPage />}
         {activeTab === "settings" &&
           user.role === "owner" &&
           user.mode !== "substitute" && (

@@ -66,9 +66,11 @@ export function Layout({
   onOpenPurchase,
   children,
 }: LayoutProps) {
-  const isOwner = user.role === "owner";
-  const isSubstitute = isOwner && user.mode === "substitute";
-  const canSwitchBranch = isOwner && !isSubstitute;
+  // Satu-satunya pemilik akses owner penuh adalah owner mode normal.
+  // Owner Mode Pengganti diperlakukan setara kasir untuk seluruh permukaan UI.
+  const isOwnerNormal = user.role === "owner" && user.mode === "normal";
+  const isSubstitute = user.role === "owner" && user.mode === "substitute";
+  const canSwitchBranch = isOwnerNormal;
   const activeBranch = branches.find((branch) => branch.id === activeBranchId);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -92,26 +94,26 @@ export function Layout({
   }
 
   const navItems: Array<{ id: NavTab; label: string; shortLabel: string; icon: typeof ShoppingBag }> = [
-    ...(isOwner
+    ...(isOwnerNormal
       ? [{ id: "dashboard" as const, label: "Dashboard Owner", shortLabel: "Laporan", icon: LayoutDashboard }]
       : []),
     { id: "pos", label: "POS Kasir", shortLabel: "Kasir", icon: ShoppingBag },
     { id: "kasbon", label: "Pelanggan & Kasbon", shortLabel: "Kasbon", icon: BookOpenCheck },
     {
       id: "products",
-      label: isOwner ? "Produk & Stok" : "Cek Stok Produk",
+      label: isOwnerNormal ? "Produk & Stok" : "Cek Stok Produk",
       shortLabel: "Stok",
       icon: Package,
     },
     {
       id: "transactions",
-      label: isOwner ? "Riwayat Transaksi" : "Transaksi Hari Ini",
+      label: isOwnerNormal ? "Riwayat Transaksi" : "Transaksi Hari Ini",
       shortLabel: "Riwayat",
       icon: ReceiptText,
     },
     {
       id: "approvals",
-      label: isOwner ? "Kotak Approval" : "Pengajuan Saya",
+      label: isOwnerNormal ? "Kotak Approval" : "Pengajuan Saya",
       shortLabel: "Approval",
       icon: ClipboardCheck,
     },
@@ -121,7 +123,7 @@ export function Layout({
       shortLabel: "Beli",
       icon: ShoppingCart,
     },
-    ...(isOwner && !isSubstitute
+    ...(isOwnerNormal
       ? [
           {
             id: "attendance" as const,
@@ -137,27 +139,27 @@ export function Layout({
           },
         ]
       : []),
-    ...(isOwner
+    ...(isOwnerNormal
       ? [
           { id: "expenses" as const, label: "Pengeluaran Kios", shortLabel: "Biaya", icon: Wallet },
-          ...(!isSubstitute
-            ? [{ id: "settings" as const, label: "Pengaturan", shortLabel: "Atur", icon: Settings }]
-            : []),
+          { id: "settings" as const, label: "Pengaturan", shortLabel: "Atur", icon: Settings },
         ]
-      : [
-          {
-            id: "my-attendance" as const,
-            label: "Absensi Saya",
-            shortLabel: "Absensi",
-            icon: CalendarDays,
-          },
-          {
-            id: "my-payroll" as const,
-            label: "Slip Gaji",
-            shortLabel: "Gaji",
-            icon: Wallet,
-          },
-        ]),
+      : user.role === "kasir"
+        ? [
+            {
+              id: "my-attendance" as const,
+              label: "Absensi Saya",
+              shortLabel: "Absensi",
+              icon: CalendarDays,
+            },
+            {
+              id: "my-payroll" as const,
+              label: "Slip Gaji",
+              shortLabel: "Gaji",
+              icon: Wallet,
+            },
+          ]
+        : []),
   ];
 
   const mobileNavItems = navItems.slice(0, 4);
@@ -399,7 +401,7 @@ export function Layout({
           >
             <div className="mb-3 flex items-center justify-between">
               <span className="text-sm font-extrabold text-[#0D3B1E]">
-                {isOwner ? "Menu Back Office" : "Menu Kasir"}
+                {isOwnerNormal ? "Menu Back Office" : "Menu Kasir"}
               </span>
               <button
                 onClick={() => setMobileMenuOpen(false)}

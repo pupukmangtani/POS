@@ -72,7 +72,9 @@ export function ApprovalsPage({
   activeBranchId,
   onChanged,
 }: ApprovalsPageProps) {
-  const isOwner = user.role === "owner";
+  // Keputusan approval dan kotak approval owner hanya untuk owner normal;
+  // owner Mode Pengganti memakai tampilan pengajuan miliknya seperti kasir.
+  const isOwner = user.role === "owner" && user.mode === "normal";
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
   const [loading, setLoading] = useState(true);
