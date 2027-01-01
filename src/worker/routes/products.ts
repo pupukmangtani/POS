@@ -29,8 +29,8 @@ productRoutes.post("/categories", requireOwner, async (c) => {
 productRoutes.get("/products", async (c) => {
   const user = c.get("user");
   const branchId = c.get("branchId");
-  const isOwner = user.role === "owner";
-  const includeInactive = c.req.query("include_inactive") === "1" && isOwner;
+  const isOwnerNormal = user.role === "owner" && user.mode === "normal";
+  const includeInactive = c.req.query("include_inactive") === "1" && isOwnerNormal;
 
   const { results: products } = await c.env.DB.prepare(
     `SELECT p.id, p.category_id, c.name AS category_name, p.name, p.sku, p.base_unit,
@@ -91,7 +91,7 @@ productRoutes.get("/products", async (c) => {
       is_low_stock: p.stock_base <= p.min_stock_base,
       units: unitMap.get(p.id) ?? [],
     };
-    return isOwner ? { ...base, cost_price_per_base: p.avg_cost_per_base } : base;
+    return isOwnerNormal ? { ...base, cost_price_per_base: p.avg_cost_per_base } : base;
   });
 
   return c.json({ products: enriched });

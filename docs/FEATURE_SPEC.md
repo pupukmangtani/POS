@@ -19,15 +19,29 @@
 - Owner bisa approve atau menolak pengajuan, mengatur pengguna dan izin cabang,
   mengatur absensi dan gaji, mengoreksi pengeluaran lama, memaksa logout,
   backup, dan reset.
+- Endpoint owner-only hanya dapat dipakai owner normal.
+- Owner normal dapat meninjau pembelian, mengisi harga pembelian pending,
+  menyetujui/menolak pengajuan, serta mengelola supplier dan informasi utangnya.
+  Owner Mode Pengganti tidak mendapat akses fungsi atau nilai moneter tersebut.
 - Owner mempunyai Mode Pengganti untuk menggantikan kasir di satu cabang.
 - Dalam Mode Pengganti owner bisa bertransaksi, sesi cabang terkunci untuk
   akun lain, transaksi tercatat atas nama owner pengganti, dan kehadiran owner
   tidak dihitung untuk gaji.
+- Owner Mode Pengganti tidak boleh melewati endpoint owner-only;
+  requireOwner berarti role owner dan mode normal.
+- Owner Mode Pengganti diperlakukan seperti kasir untuk cakupan transaksi:
+  daftar hanya hari ini WIB dan cabang sesi, detail kemarin ditolak,
+  serta detail tidak menerima unit_cost/HPP/profit.
+- Approval owner pengganti memakai cakupan miliknya seperti kasir dan payload
+  tersanitasi; decide/approve/reject hanya owner normal.
 
 ## Role kasir
 - Kasir bertransaksi hanya di cabang tempat sesinya aktif.
 - Kasir bisa mengelola pelanggan dan kasbon sesuai fitur yang sudah ada.
-- Kasir bisa mengajukan pembelian atau penyesuaian stok, perubahan harga
+- GET pelanggan tetap mengirim credit_limit dan total_debt untuk POS/kasbon.
+  Kasir dan owner pengganti tidak boleh menetapkan atau mengubah
+  credit_limit; hanya owner normal yang dapat melakukannya.
+- Kasir bisa mengajukan pembelian terstruktur tanpa harga beli atau penyesuaian stok, perubahan harga
   dari pusat, produk baru, dan kategori baru.
 - Kasir bisa mencatat pengeluaran operasional.
 - Kasir bisa membuat dan menerima mutasi antar cabang.
@@ -78,6 +92,15 @@
 - Nama kategori tidak boleh dobel.
 - Kategori produk bersifat global.
 - HPP hanya boleh dikirim ke akun owner dan tidak boleh dikirim ke kasir.
+- HPP hanya boleh dikirim kepada owner normal. Owner Mode Pengganti
+  diperlakukan seperti kasir untuk produk, transaksi, dan approval.
+- HPP produk, detail transaksi, dan payload approval hanya boleh dikirim
+  kepada owner normal. Kasir dan owner Mode Pengganti tidak menerima
+  cost_price_per_base, unit_cost, avg_cost, purchase_price, profit,
+  margin, atau field HPP/profit sensitif lainnya.
+- UI pembelian kasir dan owner Mode Pengganti hanya memakai item, satuan,
+  kuantitas, status, dan catatan; UI/API tidak boleh menampilkan nilai moneter,
+  harga beli, HPP, atau saldo utang pada mode tersebut.
 
 ### Keputusan implementasi Tahap 3
 - Baseline awal HPP per cabang disalin dari `products.cost_price_per_base`
@@ -103,16 +126,24 @@
 - Backend pembelian terstruktur Tahap 3C1 sudah production: commit kode
   `f8a1214`, migration `0012_structured_purchases.sql` applied online, Version
   ID `c3c1bf52-8e13-492c-b0d7-85161b8ccd98`. Supplier, pembelian, dan item
-  pembelian masih kosong pada verifikasi rilis. UI Tahap 3C2 belum dikerjakan.
+  pembelian masih kosong pada verifikasi rilis.
   Pengajuan kasir/pengganti tidak
   menerima harga beli, dan hanya owner normal yang dapat mengisi harga,
   menyetujui, atau menolak. Approval memperbarui stok dan HPP weighted-average
   cabang secara atomik; ongkir menjadi pengeluaran terpisah dan saldo utang
   supplier ikut diperbarui dalam batch yang sama. Movement pembelian memakai
   tipe stok masuk `in` dan ditautkan melalui `purchase_id`; stok masuk manual
-  tetap tidak memiliki `purchase_id`. Endpoint stok langsung owner masih
-  sementara sampai UI 3C2 menggantikannya. Harga/katalog approval serta
-  pengeluaran kasir/koreksi menunggu substage berikutnya.
+  tetap tidak memiliki `purchase_id`. UI Tahap 3C2 dirilis pada commit rilis
+  Tahap 3C2 tanpa backend/migration baru: pengajuan, review harga,
+  approval/reject/cancel, daftar/detail pembelian, supplier owner, serta
+  tautan notifikasi. Verifikasi lokal dengan fixture telah dilakukan. PUT pending hanya
+  owner normal; kasir/pengganti mengoreksi dengan membatalkan lalu membuat
+  pengajuan baru. API produk hanya mengirim HPP kepada owner normal; kasir
+  dan owner Mode Pengganti tidak menerima key HPP.
+  Produk mengarahkan stok masuk ke pembelian terstruktur; penyesuaian/opname
+  owner tetap terpisah, beralasan, dan tidak mengubah HPP. Endpoint stok langsung
+  backend masih ada dan tidak boleh dianggap sudah dihapus. Harga/katalog
+  approval serta pengeluaran kasir/koreksi menunggu substage berikutnya.
   Harga/katalog approval dan pengeluaran kasir/koreksi masih menunggu substage
   berikutnya.
 - Tahap 2C2 UI gaji sudah production dan smoke test manual dinyatakan aman.

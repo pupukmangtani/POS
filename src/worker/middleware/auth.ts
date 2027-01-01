@@ -279,7 +279,7 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
 
 export const requireOwner = createMiddleware<AppEnv>(async (c, next) => {
   const user = c.get("user");
-  if (!user || user.role !== "owner") {
+  if (!user || user.role !== "owner" || user.mode !== "normal") {
     return c.json({ error: "Akses ditolak. Fitur ini khusus Owner." }, 403);
   }
   await next();

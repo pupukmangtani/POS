@@ -25,6 +25,7 @@ import type { Category, Product, User } from "../types";
 
 interface ProductsPageProps {
   user: User;
+  onOpenPurchases: () => void;
 }
 
 interface UnitFormRow {
@@ -79,8 +80,8 @@ function compressImageToDataUrl(file: File, maxHeight = 420): Promise<string> {
   });
 }
 
-export function ProductsPage({ user }: ProductsPageProps) {
-  const isOwner = user.role === "owner";
+export function ProductsPage({ user, onOpenPurchases }: ProductsPageProps) {
+  const isOwner = user.role === "owner" && user.mode === "normal";
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [search, setSearch] = useState("");
@@ -108,7 +109,6 @@ export function ProductsPage({ user }: ProductsPageProps) {
 
   // Restock Modal (Owner)
   const [restockProduct, setRestockProduct] = useState<Product | null>(null);
-  const [restockType, setRestockType] = useState<"in" | "adjustment">("in");
   const [restockUnitIdx, setRestockUnitIdx] = useState<number>(-1); // -1 = base unit
   const [restockQty, setRestockQty] = useState("1");
   const [restockNotes, setRestockNotes] = useState("");
@@ -281,12 +281,16 @@ export function ProductsPage({ user }: ProductsPageProps) {
   async function handleRestock(e: React.FormEvent) {
     e.preventDefault();
     if (!restockProduct) return;
+    if (!restockNotes.trim()) {
+      alert("Alasan penyesuaian stok wajib diisi.");
+      return;
+    }
     const selectedUnit = restockUnitIdx >= 0 ? restockProduct.units[restockUnitIdx] : null;
     try {
       await apiFetch(`/api/products/${restockProduct.id}/stock`, {
         method: "POST",
         body: JSON.stringify({
-          type: restockType,
+          type: "adjustment",
           qty: Number(restockQty),
           conversion_qty: selectedUnit ? selectedUnit.conversion_qty : 1,
           unit_label: selectedUnit ? selectedUnit.unit_name : restockProduct.base_unit,
@@ -327,7 +331,7 @@ export function ProductsPage({ user }: ProductsPageProps) {
           </h1>
           <p className="text-xs text-slate-500">
             {isOwner
-              ? "Kelola harga jual multi-satuan, HPP modal, dan kulakan stok otomatis"
+              ? "Kelola katalog, lihat HPP cabang, dan catat stok opname. Pembelian stok masuk melalui menu Pembelian."
               : "Pantau ketersediaan stok barang di kios"}
           </p>
         </div>
@@ -476,15 +480,21 @@ export function ProductsPage({ user }: ProductsPageProps) {
                 {isOwner && (
                   <>
                     <button
-                      onClick={() => {
-                        setRestockProduct(p);
-                        setRestockType("in");
-                        setRestockUnitIdx(0);
-                        setRestockQty("1");
-                      }}
+                      onClick={onOpenPurchases}
                       className="flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#14532D]/10 px-3 text-xs font-bold text-[#14532D] hover:bg-[#14532D]/20"
                     >
-                      <PackagePlus className="h-3.5 w-3.5" /> Kulakan
+                      <PackagePlus className="h-3.5 w-3.5" /> Pembelian
+                    </button>
+                    <button
+                      onClick={() => {
+                        setRestockProduct(p);
+                        setRestockUnitIdx(-1);
+                        setRestockQty("1");
+                        setRestockNotes("");
+                      }}
+                      className="flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 text-xs font-bold text-amber-800 hover:bg-amber-100"
+                    >
+                      Penyesuaian Stok
                     </button>
                     <button
                       onClick={() => openEditProduct(p)}
@@ -848,7 +858,7 @@ export function ProductsPage({ user }: ProductsPageProps) {
         </div>
       )}
 
-      {/* Restock / Kulakan Modal */}
+      {/* Stock adjustment modal */}
       {restockProduct && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
           <form
@@ -872,30 +882,9 @@ export function ProductsPage({ user }: ProductsPageProps) {
             </div>
 
             <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setRestockType("in")}
-                  className={`min-h-[40px] rounded-xl border text-xs font-bold ${
-                    restockType === "in"
-                      ? "border-[#14532D] bg-[#14532D] text-white"
-                      : "border-slate-200 text-slate-600"
-                  }`}
-                >
-                  Stok Masuk (Kulakan)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRestockType("adjustment")}
-                  className={`min-h-[40px] rounded-xl border text-xs font-bold ${
-                    restockType === "adjustment"
-                      ? "border-[#E65C1C] bg-[#E65C1C] text-white"
-                      : "border-slate-200 text-slate-600"
-                  }`}
-                >
-                  Penyesuaian (+/-)
-                </button>
-              </div>
+              <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-900">
+                Penyesuaian stok opname saja. Perubahan ini tidak mengubah HPP; stok masuk dari pembelian dilakukan melalui menu Pembelian.
+              </p>
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-500">Satuan Input</label>
@@ -928,9 +917,10 @@ export function ProductsPage({ user }: ProductsPageProps) {
               </div>
 
               <input
+                required
                 value={restockNotes}
                 onChange={(e) => setRestockNotes(e.target.value)}
-                placeholder="Catatan (misal: Kulakan dari CV Tani Makmur)"
+                placeholder="Alasan penyesuaian (wajib)"
                 className="min-h-[40px] w-full rounded-xl border border-slate-200 px-3 text-xs"
               />
             </div>

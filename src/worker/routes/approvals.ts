@@ -19,13 +19,24 @@ const ALLOWED_STATUSES = ["pending", "approved", "rejected", "cancelled"] as con
 
 const HPP_SENSITIVE_KEYS = new Set([
   "cost_price_per_base",
+  "avg_cost_per_base",
+  "cost_price",
+  "purchase_price",
   "unit_cost",
   "hpp",
   "avg_cost",
   "purchase_cost",
   "modal",
   "laba_kotor",
+  "margin",
+  "profit",
+  "gross_profit",
+  "net_profit",
 ]);
+
+function isOwnerNormal(user: TokenPayload): boolean {
+  return user.role === "owner" && user.mode === "normal";
+}
 
 function positiveId(value: unknown): number | null {
   if (typeof value === "number") {
@@ -219,6 +230,7 @@ approvalRoutes.post("/notifications/read-all", requireAuth, async (c) => {
 
 approvalRoutes.get("/approvals", requireAuth, async (c) => {
   const user = c.get("user");
+  const ownerNormal = isOwnerNormal(user);
   const status = c.req.query("status");
   const requestType = c.req.query("request_type");
   const branchIdParam = c.req.query("branch_id");
@@ -230,7 +242,7 @@ approvalRoutes.get("/approvals", requireAuth, async (c) => {
   const conditions: string[] = [];
   const binds: unknown[] = [];
 
-  if (user.role === "kasir") {
+  if (user.role === "kasir" || user.mode === "substitute") {
     conditions.push("a.requested_by = ?");
     binds.push(user.sub);
   } else if (branchIdParam) {
@@ -277,7 +289,7 @@ approvalRoutes.get("/approvals", requireAuth, async (c) => {
         payload_json: string;
         [key: string]: unknown;
       }>(),
-    user.role === "owner"
+    ownerNormal
       ? c.env.DB.prepare(
           "SELECT COUNT(*) AS cnt FROM approval_requests WHERE status = 'pending'"
         ).first<{ cnt: number }>()
@@ -290,7 +302,10 @@ approvalRoutes.get("/approvals", requireAuth, async (c) => {
 
   const approvals = rowsResult.results.map((row) => ({
     ...row,
-    payload_json: sanitizePayloadJson(String(row.payload_json ?? "{}"), user.role),
+    payload_json: sanitizePayloadJson(
+      String(row.payload_json ?? "{}"),
+      ownerNormal ? "owner" : "kasir"
+    ),
   }));
 
   return c.json({
@@ -350,7 +365,7 @@ approvalRoutes.post("/approvals", requireAuth, async (c) => {
 
   const safePayloadObj =
     body.payload && typeof body.payload === "object" && !Array.isArray(body.payload)
-      ? user.role === "kasir"
+      ? user.role === "kasir" || user.mode === "substitute"
         ? stripSensitiveFields(body.payload)
         : body.payload
       : {};
@@ -412,6 +427,9 @@ approvalRoutes.post("/approvals", requireAuth, async (c) => {
 
 approvalRoutes.post("/approvals/:id/decide", requireAuth, requireOwner, async (c) => {
   const actor = c.get("user");
+  if (!isOwnerNormal(actor)) {
+    return c.json({ error: "Keputusan approval hanya untuk owner normal." }, 403);
+  }
   const id = positiveId(c.req.param("id"));
   if (!id) return c.json({ error: "ID pengajuan tidak valid." }, 400);
 

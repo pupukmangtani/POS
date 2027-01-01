@@ -14,6 +14,7 @@ import {
   ClipboardCheck,
   CalendarCheck,
   CalendarDays,
+  ShoppingCart,
 } from "lucide-react";
 import type { Branch, User } from "../types";
 import { NotificationBell } from "./NotificationBell";
@@ -30,6 +31,7 @@ export type NavTab =
   | "my-attendance"
   | "payroll"
   | "my-payroll"
+  | "purchases"
   | "settings";
 
 interface LayoutProps {
@@ -41,6 +43,8 @@ interface LayoutProps {
   onSelectTab: (tab: NavTab) => void;
   onLogout: () => void;
   notificationRefreshSignal?: number;
+  pendingPurchaseCount?: number | null;
+  onOpenPurchase: (purchaseId: number) => void;
   children: ReactNode;
 }
 
@@ -58,6 +62,8 @@ export function Layout({
   onSelectTab,
   onLogout,
   notificationRefreshSignal = 0,
+  pendingPurchaseCount = null,
+  onOpenPurchase,
   children,
 }: LayoutProps) {
   const isOwner = user.role === "owner";
@@ -108,6 +114,12 @@ export function Layout({
       label: isOwner ? "Kotak Approval" : "Pengajuan Saya",
       shortLabel: "Approval",
       icon: ClipboardCheck,
+    },
+    {
+      id: "purchases",
+      label: "Pembelian",
+      shortLabel: "Beli",
+      icon: ShoppingCart,
     },
     ...(isOwner && !isSubstitute
       ? [
@@ -170,6 +182,7 @@ export function Layout({
             variant="dark"
             refreshSignal={notificationRefreshSignal}
             onOpenApprovals={() => onSelectTab("approvals")}
+            onOpenPurchase={onOpenPurchase}
           />
         </div>
 
@@ -215,6 +228,11 @@ export function Layout({
               >
                 <Icon className="h-4.5 w-4.5 shrink-0" />
                 <span>{item.label}</span>
+                {item.id === "purchases" && pendingPurchaseCount !== null && pendingPurchaseCount > 0 && (
+                  <span className="ml-auto rounded-full bg-[#E65C1C] px-2 py-0.5 font-mono-num text-[10px] font-extrabold text-white">
+                    {pendingPurchaseCount >= 100 ? "99+" : pendingPurchaseCount}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -281,6 +299,7 @@ export function Layout({
                 variant="light"
                 refreshSignal={notificationRefreshSignal}
                 onOpenApprovals={() => onSelectTab("approvals")}
+                onOpenPurchase={onOpenPurchase}
               />
               {canSwitchBranch && (
                 <button
@@ -408,6 +427,11 @@ export function Layout({
                   >
                     <Icon className="h-4 w-4 shrink-0" />
                     <span>{item.label}</span>
+                    {item.id === "purchases" && pendingPurchaseCount !== null && pendingPurchaseCount > 0 && (
+                      <span className="ml-auto rounded-full bg-[#E65C1C] px-2 py-0.5 font-mono-num text-[10px] font-extrabold text-white">
+                        {pendingPurchaseCount >= 100 ? "99+" : pendingPurchaseCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   apiFetch,
   clearAuthStorage,
@@ -20,6 +20,7 @@ import { AttendancePage } from "./pages/AttendancePage";
 import { MyAttendancePage } from "./pages/MyAttendancePage";
 import { PayrollPage } from "./pages/PayrollPage";
 import { MyPayrollPage } from "./pages/MyPayrollPage";
+import { PurchasesPage } from "./pages/PurchasesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
 export function App() {
@@ -32,6 +33,17 @@ export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>("pos");
   const [settings, setSettings] = useState<Partial<StoreSettings>>({});
   const [notificationRefreshSignal, setNotificationRefreshSignal] = useState(0);
+  const [purchaseToOpen, setPurchaseToOpen] = useState<number | null>(null);
+  const [pendingPurchaseCount, setPendingPurchaseCount] = useState<number | null>(null);
+
+  const handleOpenPurchase = useCallback((purchaseId: number) => {
+    setPurchaseToOpen(purchaseId);
+    setActiveTab("purchases");
+  }, []);
+
+  const handleInitialPurchaseHandled = useCallback(() => {
+    setPurchaseToOpen(null);
+  }, []);
 
   async function loadBranches(currentUser: User) {
     setBranchReady(false);
@@ -99,6 +111,26 @@ export function App() {
         setCheckingAuth(false);
       });
   }, []);
+
+  useEffect(() => {
+    if (!user || !branchReady || user.role !== "owner" || user.mode !== "normal") {
+      setPendingPurchaseCount(null);
+      return;
+    }
+    let active = true;
+    apiFetch<{ purchases: Array<{ id: number }> }>(
+      "/api/purchases?status=pending&branch_id=all&limit=100"
+    )
+      .then((response) => {
+        if (active) setPendingPurchaseCount(response.purchases.length);
+      })
+      .catch(() => {
+        if (active) setPendingPurchaseCount(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, branchReady]);
 
   useEffect(() => {
     if (!user || user.role !== "kasir" || !branchReady || activeBranchId === null) return;
@@ -182,6 +214,8 @@ export function App() {
     setBranches([]);
     setSettings({});
     setActiveTab("pos");
+    setPurchaseToOpen(null);
+    setPendingPurchaseCount(null);
   }
 
   if (branchError || activeBranchId === null) {
@@ -221,6 +255,8 @@ export function App() {
       onSelectTab={setActiveTab}
       onLogout={handleLogout}
       notificationRefreshSignal={notificationRefreshSignal}
+      onOpenPurchase={handleOpenPurchase}
+      pendingPurchaseCount={pendingPurchaseCount}
     >
       <div key={activeBranchId}>
         {activeTab === "dashboard" && user.role === "owner" && <DashboardPage />}
@@ -231,7 +267,20 @@ export function App() {
           />
         )}
         {activeTab === "kasbon" && <KasbonPage user={user} settings={settings} />}
-        {activeTab === "products" && <ProductsPage user={user} />}
+        {activeTab === "products" && (
+          <ProductsPage user={user} onOpenPurchases={() => setActiveTab("purchases")} />
+        )}
+        {activeTab === "purchases" && (
+          <PurchasesPage
+            user={user}
+            branches={branches}
+            activeBranchId={activeBranchId}
+            initialPurchaseId={purchaseToOpen}
+            onInitialPurchaseHandled={handleInitialPurchaseHandled}
+            onPendingCountChanged={setPendingPurchaseCount}
+            onChanged={() => setNotificationRefreshSignal((value) => value + 1)}
+          />
+        )}
         {activeTab === "transactions" && <TransactionsPage user={user} settings={settings} />}
         {activeTab === "approvals" && (
           <ApprovalsPage

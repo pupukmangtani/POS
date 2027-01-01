@@ -215,6 +215,139 @@ export interface Expense {
   created_at: string;
 }
 
+export type PurchaseStatus = "pending" | "approved" | "rejected" | "cancelled";
+export type PurchasePaymentMethod = "tunai" | "transfer" | "qris" | "utang_supplier";
+export type PurchasePaymentStatus = "unpaid" | "partial" | "paid";
+
+export interface PurchaseSummaryBase {
+  id: number;
+  purchase_code: string;
+  branch_id: number;
+  branch_name: string;
+  supplier_id: number | null;
+  supplier_name: string | null;
+  requested_by: number;
+  requested_by_name: string;
+  requested_by_username: string;
+  status: PurchaseStatus;
+  notes: string;
+  rejection_reason: string | null;
+  reviewed_by: number | null;
+  reviewer_name: string | null;
+  reviewed_at: string | null;
+  cancelled_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OwnerPurchaseSummary extends PurchaseSummaryBase {
+  gross_subtotal: number | null;
+  item_discount_total: number | null;
+  header_discount: number | null;
+  net_item_total: number | null;
+  freight: number | null;
+  total_amount: number | null;
+  payment_method: PurchasePaymentMethod | null;
+  paid_amount: number | null;
+  supplier_debt: number | null;
+  payment_status: PurchasePaymentStatus | null;
+  due_date: string | null;
+}
+
+export interface SubmitterPurchaseSummary extends PurchaseSummaryBase {}
+
+export interface PurchaseItemBase {
+  id: number;
+  product_id: number;
+  product_name: string;
+  unit_name: string;
+  conversion_qty: number;
+  qty: number;
+  base_qty: number;
+  position: number;
+}
+
+export interface OwnerPurchaseItem extends PurchaseItemBase {
+  unit_purchase_price: number | null;
+  item_discount: number;
+  header_discount_allocation: number;
+  net_amount: number | null;
+  net_cost_per_base: number | null;
+}
+
+export interface SubmitterPurchaseItem extends PurchaseItemBase {}
+
+export interface OwnerPurchaseDetail {
+  purchase: OwnerPurchaseSummary;
+  items: OwnerPurchaseItem[];
+}
+
+export interface SubmitterPurchaseDetail {
+  purchase: SubmitterPurchaseSummary;
+  items: SubmitterPurchaseItem[];
+}
+
+export interface OwnerSupplier {
+  id: number;
+  name: string;
+  phone: string;
+  address: string;
+  is_active: number;
+  total_debt: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface SupplierOption {
+  id: number;
+  name: string;
+  phone: string;
+  address: string;
+  is_active: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface PurchaseProductOption {
+  id: number;
+  name: string;
+  sku: string;
+  base_unit: string;
+  stock_base: number;
+  is_active: number;
+  units: PurchaseUnitOption[];
+}
+
+export interface PurchaseUnitOption {
+  id: number;
+  unit_name: string;
+  conversion_qty: number;
+}
+
+export interface PurchasePreviewLine {
+  qty: number;
+  baseQty: number;
+  unitPurchasePrice: number | null;
+  itemDiscount: number;
+}
+
+export interface PurchasePreview {
+  complete: boolean;
+  grossSubtotal: number;
+  itemDiscountTotal: number;
+  headerDiscount: number;
+  netItemTotal: number;
+  freight: number;
+  totalAmount: number;
+  supplierDebt: number;
+  lines: Array<{
+    grossAmount: number | null;
+    headerDiscountAllocation: number | null;
+    netAmount: number | null;
+    netCostPerBase: number | null;
+  }>;
+}
+
 export type ApprovalRequestType =
   | "stock_purchase"
   | "stock_adjustment"

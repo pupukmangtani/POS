@@ -10,9 +10,13 @@ export const transactionRoutes = new Hono<AppEnv>();
 
 transactionRoutes.use("*", requireAuth, requireBranch);
 
+function isOwnerNormal(user: { role: "owner" | "kasir"; mode?: string }): boolean {
+  return user.role === "owner" && user.mode === "normal";
+}
+
 transactionRoutes.get("/transactions", async (c) => {
   const user = c.get("user");
-  const isOwner = user.role === "owner";
+  const ownerNormal = isOwnerNormal(user);
   const status = c.req.query("status");
   const q = c.req.query("q")?.trim();
   const today = todayWibDate();
@@ -21,7 +25,7 @@ transactionRoutes.get("/transactions", async (c) => {
   const conditions: string[] = ["t.branch_id = ?"];
   const params: unknown[] = [branchId];
 
-  if (!isOwner) {
+  if (!ownerNormal) {
     // Kasir only sees today's transactions
     conditions.push("substr(t.created_at, 1, 10) = ?");
     params.push(today);
@@ -58,11 +62,11 @@ transactionRoutes.get("/transactions", async (c) => {
 transactionRoutes.get("/transactions/:id", async (c) => {
   const user = c.get("user");
   const branchId = c.get("branchId");
-  const isOwner = user.role === "owner";
+  const ownerNormal = isOwnerNormal(user);
   const id = Number(c.req.param("id"));
   const conditions = ["t.id = ?", "t.branch_id = ?"];
   const params: unknown[] = [id, branchId];
-  if (!isOwner) {
+  if (!ownerNormal) {
     conditions.push("substr(t.created_at, 1, 10) = ?");
     params.push(todayWibDate());
   }
@@ -88,7 +92,7 @@ transactionRoutes.get("/transactions/:id", async (c) => {
     .bind(id)
     .all<Record<string, unknown>>();
 
-  const safeItems = isOwner
+  const safeItems = ownerNormal
     ? items
     : items.map(({ unit_cost: _omit, ...rest }) => rest);
 
@@ -462,6 +466,9 @@ transactionRoutes.post("/transactions", async (c) => {
 
 transactionRoutes.post("/transactions/:id/void", requireOwner, async (c) => {
   const user = c.get("user");
+  if (!isOwnerNormal(user)) {
+    return c.json({ error: "Void transaksi hanya untuk owner normal." }, 403);
+  }
   const branchId = c.get("branchId");
   const id = Number(c.req.param("id"));
 

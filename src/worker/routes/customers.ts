@@ -82,7 +82,8 @@ customerRoutes.post("/customers", async (c) => {
     return c.json({ error: "Nama dan nomor WhatsApp pelanggan wajib diisi." }, 400);
   }
 
-  const creditLimit = user.role === "owner" ? Number(body.credit_limit ?? 0) : 0;
+  const isOwnerNormal = user.role === "owner" && user.mode === "normal";
+  const creditLimit = isOwnerNormal ? Number(body.credit_limit ?? 0) : 0;
   const res = await c.env.DB.prepare(
     `INSERT INTO customers (branch_id, name, phone, address, notes, credit_limit, total_debt, created_at)
      VALUES (?, ?, ?, ?, ?, ?, 0, ?)`
@@ -116,8 +117,9 @@ customerRoutes.put("/customers/:id", async (c) => {
     return c.json({ error: "Nama dan nomor WhatsApp wajib diisi." }, 400);
   }
 
+  const isOwnerNormal = user.role === "owner" && user.mode === "normal";
   const creditLimit =
-    user.role === "owner" && body.credit_limit !== undefined
+    isOwnerNormal && body.credit_limit !== undefined
       ? Number(body.credit_limit)
       : existing.credit_limit;
 

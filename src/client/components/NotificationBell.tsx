@@ -11,12 +11,14 @@ import type { NotificationItem } from "../types";
 interface NotificationBellProps {
   variant?: "dark" | "light";
   onOpenApprovals: () => void;
+  onOpenPurchase?: (purchaseId: number) => void;
   refreshSignal?: number;
 }
 
 export function NotificationBell({
   variant = "light",
   onOpenApprovals,
+  onOpenPurchase,
   refreshSignal = 0,
 }: NotificationBellProps) {
   const [open, setOpen] = useState(false);
@@ -93,6 +95,12 @@ export function NotificationBell({
     if (item.reference_type === "approval") {
       setOpen(false);
       onOpenApprovals();
+    } else if (item.reference_type === "purchase" && onOpenPurchase) {
+      const purchaseId = Number(item.reference_id);
+      if (Number.isSafeInteger(purchaseId) && purchaseId > 0) {
+        setOpen(false);
+        onOpenPurchase(purchaseId);
+      }
     }
   }
 
