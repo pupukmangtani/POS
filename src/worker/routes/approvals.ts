@@ -1,6 +1,12 @@
 import { Hono } from "hono";
 import { requireAuth, requireOwner, type AppEnv } from "../middleware/auth";
 import type { TokenPayload } from "../lib/auth";
+import {
+  catalogDomainStatements,
+  detectDecisionConflict,
+  validateCatalogSubmission,
+  type CatalogRequestType,
+} from "../lib/catalogApproval";
 
 export const approvalRoutes = new Hono<AppEnv>();
 
@@ -335,13 +341,30 @@ approvalRoutes.post("/approvals", requireAuth, async (c) => {
     return c.json({ error: "Jenis pengajuan tidak valid." }, 400);
   }
 
-  const title = typeof body.title === "string" ? body.title.trim() : "";
-  const summary = typeof body.summary === "string" ? body.summary.trim() : "";
-  if (title.length < 3 || title.length > 160) {
-    return c.json({ error: "Judul pengajuan harus 3 sampai 160 karakter." }, 400);
+  // Tahap 3F1: approval stok melalui endpoint ini belum didukung.
+  // Pembelian stok memakai endpoint /api/purchases; penyesuaian stok
+  // belum memiliki applier domain.
+  if (requestType === "stock_purchase" || requestType === "stock_adjustment") {
+    return c.json(
+      {
+        error:
+          "Pengajuan stok melalui approval umum belum didukung. Pembelian memakai menu Pembelian; penyesuaian stok memakai alur penyesuaian khusus.",
+        code: "UNSUPPORTED_APPROVAL_TYPE",
+      },
+      400
+    );
   }
-  if (summary.length > 1000) {
-    return c.json({ error: "Ringkasan maksimal 1000 karakter." }, 400);
+
+  const isCatalogType =
+    requestType === "price_change" || requestType === "new_product" || requestType === "new_category";
+
+  // Owner normal tidak mengajukan approval katalog untuk dirinya sendiri;
+  // owner mengelola produk/kategori/harga langsung melalui endpoint owner.
+  if (isCatalogType && user.role === "owner" && user.mode === "normal") {
+    return c.json(
+      { error: "Owner normal mengelola katalog dan harga langsung, bukan melalui pengajuan approval.", code: "OWNER_DIRECT_CATALOG" },
+      403
+    );
   }
 
   // Branch context: kasir and owner substitute ALWAYS come from server session
@@ -363,13 +386,54 @@ approvalRoutes.post("/approvals", requireAuth, async (c) => {
     if (!branch) return c.json({ error: "Cabang tidak ditemukan atau tidak aktif." }, 404);
   }
 
-  const safePayloadObj =
-    body.payload && typeof body.payload === "object" && !Array.isArray(body.payload)
-      ? user.role === "kasir" || user.mode === "substitute"
-        ? stripSensitiveFields(body.payload)
-        : body.payload
-      : {};
-  const payloadJson = JSON.stringify(safePayloadObj);
+  let title: string;
+  let summary: string;
+  let payloadJson: string;
+
+  if (isCatalogType) {
+    // Perubahan harga jual global hanya boleh diajukan dari cabang pusat.
+    if (requestType === "price_change" && (user.role === "kasir" || user.mode === "substitute")) {
+      if (!branchId) {
+        return c.json({ error: "Cabang pusat tidak teridentifikasi dari sesi.", code: "PRICE_CENTRAL_ONLY" }, 403);
+      }
+      const central = await c.env.DB.prepare("SELECT is_primary FROM branches WHERE id = ?").bind(branchId).first<{ is_primary: number }>();
+      if (!central || central.is_primary !== 1) {
+        return c.json(
+          { error: "Perubahan harga hanya dapat diajukan dari cabang pusat (Palasari Cibiru).", code: "PRICE_CENTRAL_ONLY" },
+          403
+        );
+      }
+    }
+
+    const result = await validateCatalogSubmission(
+      c.env.DB,
+      requestType as CatalogRequestType,
+      body.payload
+    );
+    if (!result.ok) {
+      return c.json({ error: result.error, code: result.code, details: result.details }, result.status as 400 | 409);
+    }
+    title = result.title;
+    summary = result.summary;
+    payloadJson = JSON.stringify(result.payload);
+  } else {
+    title = typeof body.title === "string" ? body.title.trim() : "";
+    summary = typeof body.summary === "string" ? body.summary.trim() : "";
+    if (title.length < 3 || title.length > 160) {
+      return c.json({ error: "Judul pengajuan harus 3 sampai 160 karakter." }, 400);
+    }
+    if (summary.length > 1000) {
+      return c.json({ error: "Ringkasan maksimal 1000 karakter." }, 400);
+    }
+    const safePayloadObj =
+      body.payload && typeof body.payload === "object" && !Array.isArray(body.payload)
+        ? user.role === "kasir" || user.mode === "substitute"
+          ? stripSensitiveFields(body.payload)
+          : body.payload
+        : {};
+    payloadJson = JSON.stringify(safePayloadObj);
+  }
+
   if (payloadJson.length > 10000) {
     return c.json({ error: "Detail pengajuan terlalu besar." }, 400);
   }
@@ -451,7 +515,7 @@ approvalRoutes.post("/approvals/:id/decide", requireAuth, requireOwner, async (c
 
   const existing = await c.env.DB.prepare(
     `SELECT id, request_type, status, branch_id, requested_by, requested_by_name,
-            requested_by_username, title
+            requested_by_username, title, payload_json
      FROM approval_requests
      WHERE id = ?`
   )
@@ -465,6 +529,7 @@ approvalRoutes.post("/approvals/:id/decide", requireAuth, requireOwner, async (c
       requested_by_name: string;
       requested_by_username: string;
       title: string;
+      payload_json: string;
     }>();
 
   if (!existing) return c.json({ error: "Pengajuan tidak ditemukan." }, 404);
@@ -473,6 +538,104 @@ approvalRoutes.post("/approvals/:id/decide", requireAuth, requireOwner, async (c
   }
 
   const now = new Date().toISOString();
+
+  // ---------- Tahap 3F1: applier domain approval harga/katalog ----------
+  if (
+    decision === "approved" &&
+    (existing.request_type === "price_change" ||
+      existing.request_type === "new_product" ||
+      existing.request_type === "new_category")
+  ) {
+    const catalogType = existing.request_type as CatalogRequestType;
+    let payload: Record<string, unknown> = {};
+    try {
+      payload = JSON.parse(existing.payload_json || "{}") as Record<string, unknown>;
+    } catch {
+      payload = {};
+    }
+
+    // 1) Deteksi konflik sebelum penulisan apa pun. Jika konflik, approval
+    //    tetap pending dan tidak ada perubahan domain.
+    const conflict = await detectDecisionConflict(c.env.DB, catalogType, payload);
+    if (conflict) {
+      return c.json({ error: conflict.error, code: conflict.code, details: conflict.details }, 409);
+    }
+
+    // 2) Klaim status + terapkan domain dalam satu batch atomik. Semua write
+    //    domain dikondisikan pada approval approved oleh aktor ini, sehingga
+    //    decide konkurren tidak menerapkan domain dua kali.
+    const claim = c.env.DB.prepare(
+      `UPDATE approval_requests
+       SET status = 'approved', decided_by = ?, decided_by_name = ?,
+           decision_reason = ?, decided_at = ?, updated_at = ?
+       WHERE id = ? AND status = 'pending'`
+    ).bind(actor.sub, actor.name, reason || null, now, now, id);
+
+    const domainStatements = catalogDomainStatements(c.env.DB, catalogType, payload, id, actor.sub, now);
+    const batchResults = await c.env.DB.batch([claim, ...domainStatements]);
+
+    if ((batchResults[0]?.meta.changes ?? 0) !== 1) {
+      return c.json({ error: "Pengajuan sudah diproses oleh sesi lain." }, 409);
+    }
+
+    // 3) Ambil ID hasil untuk respons dan audit domain.
+    let applied: Record<string, unknown> = {};
+    let domainAction = "catalog_approved";
+    const domainDetails: Record<string, unknown> = { approval_id: id };
+
+    if (catalogType === "price_change") {
+      const items = Array.isArray(payload.items) ? payload.items : [];
+      applied = { items };
+      domainAction = "catalog_price_approved";
+      domainDetails.items = items;
+    } else if (catalogType === "new_category") {
+      const name = String(payload.name ?? "");
+      const row = await c.env.DB.prepare("SELECT id FROM categories WHERE LOWER(name) = LOWER(?) ORDER BY id DESC LIMIT 1").bind(name).first<{ id: number }>();
+      applied = { category_id: row?.id ?? null, name };
+      domainAction = "catalog_category_created";
+      domainDetails.category_id = row?.id ?? null;
+      domainDetails.name = name;
+    } else {
+      const sku = String(payload.sku ?? "");
+      const row = await c.env.DB.prepare("SELECT id FROM products WHERE UPPER(sku) = UPPER(?) LIMIT 1").bind(sku).first<{ id: number }>();
+      applied = { product_id: row?.id ?? null, sku };
+      domainAction = "catalog_product_created";
+      domainDetails.product_id = row?.id ?? null;
+      domainDetails.sku = sku;
+    }
+
+    const typeLabel = TYPE_LABELS[existing.request_type];
+    await c.env.DB.batch([
+      auditStatement(c.env.DB, actor, "approval_approved", {
+        targetUserId: existing.requested_by,
+        targetUsername: existing.requested_by_username,
+        branchId: existing.branch_id,
+        details: { approval_id: id, request_type: existing.request_type, title: existing.title, applied },
+        createdAt: now,
+      }),
+      auditStatement(c.env.DB, actor, domainAction, {
+        targetUserId: existing.requested_by,
+        targetUsername: existing.requested_by_username,
+        branchId: existing.branch_id,
+        details: domainDetails,
+        createdAt: now,
+      }),
+      notificationStatement(c.env.DB, {
+        recipientUserId: existing.requested_by,
+        recipientRole: "kasir",
+        branchId: existing.branch_id,
+        type: "approval_approved",
+        title: `${typeLabel} Disetujui`,
+        message: `"${existing.title}" telah disetujui oleh ${actor.name} dan perubahan katalog sudah diterapkan.`,
+        referenceType: "approval",
+        referenceId: String(id),
+        createdAt: now,
+      }),
+    ]);
+
+    return c.json({ success: true, id, status: "approved", applied });
+  }
+
   // Atomic status guard prevents double-approve/double-reject race conditions
   const updateResult = await c.env.DB.prepare(
     `UPDATE approval_requests
