@@ -123,6 +123,12 @@ export function Layout({
       shortLabel: "Beli",
       icon: ShoppingCart,
     },
+    {
+      id: "expenses",
+      label: "Pengeluaran",
+      shortLabel: "Biaya",
+      icon: Wallet,
+    },
     ...(isOwnerNormal
       ? [
           {
@@ -140,10 +146,7 @@ export function Layout({
         ]
       : []),
     ...(isOwnerNormal
-      ? [
-          { id: "expenses" as const, label: "Pengeluaran Kios", shortLabel: "Biaya", icon: Wallet },
-          { id: "settings" as const, label: "Pengaturan", shortLabel: "Atur", icon: Settings },
-        ]
+      ? [{ id: "settings" as const, label: "Pengaturan", shortLabel: "Atur", icon: Settings }]
       : user.role === "kasir"
         ? [
             {

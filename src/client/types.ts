@@ -213,6 +213,24 @@ export interface Expense {
   amount: number;
   notes: string;
   created_at: string;
+  // Tahap 3E1: governance pengeluaran. Field sistem/riwayat hanya
+  // dijamin ada pada response owner normal; response kasir/pengganti
+  // tidak memuat purchase_id/payroll_id.
+  expense_date?: string;
+  receipt_url?: string | null;
+  status?: "active" | "corrected" | "deleted";
+  created_by?: number | null;
+  edited_by?: number | null;
+  updated_at?: string | null;
+  replaces_id?: number | null;
+  correction_reason?: string | null;
+  corrected_by?: number | null;
+  corrected_at?: string | null;
+  deleted_by?: number | null;
+  deleted_at?: string | null;
+  delete_reason?: string | null;
+  purchase_id?: number | null;
+  payroll_id?: number | null;
 }
 
 export type PurchaseStatus = "pending" | "approved" | "rejected" | "cancelled";

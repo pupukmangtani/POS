@@ -171,13 +171,7 @@ export function App() {
   useEffect(() => {
     if (!user) return;
     const ownerNormal = user.role === "owner" && user.mode === "normal";
-    const ownerOnlyTabs: NavTab[] = [
-      "dashboard",
-      "attendance",
-      "payroll",
-      "expenses",
-      "settings",
-    ];
+    const ownerOnlyTabs: NavTab[] = ["dashboard", "attendance", "payroll", "settings"];
     const cashierOnlyTabs: NavTab[] = ["my-attendance", "my-payroll"];
     if (!ownerNormal && ownerOnlyTabs.includes(activeTab)) {
       setActiveTab("pos");
@@ -323,9 +317,7 @@ export function App() {
             <PayrollPage branches={branches} activeBranchId={activeBranchId} />
           )}
         {activeTab === "my-payroll" && user.role === "kasir" && <MyPayrollPage user={user} />}
-        {activeTab === "expenses" &&
-          user.role === "owner" &&
-          user.mode === "normal" && <ExpensesPage />}
+        {activeTab === "expenses" && <ExpensesPage user={user} />}
         {activeTab === "settings" &&
           user.role === "owner" &&
           user.mode !== "substitute" && (

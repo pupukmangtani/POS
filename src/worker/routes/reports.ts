@@ -56,8 +56,10 @@ reportRoutes.get("/reports/dashboard", requireOwner, async (c) => {
     .bind(branchId, startDate)
     .first<{ pelunasan_kasbon: number }>();
 
+  // Hanya expense aktif; baris corrected/deleted tidak dihitung.
+  // Tanggal bisnis memakai expense_date (hari WIB), bukan substr(created_at).
   const expenseRow = await c.env.DB.prepare(
-    "SELECT COALESCE(SUM(amount), 0) AS total_pengeluaran FROM expenses WHERE branch_id = ? AND substr(created_at, 1, 10) >= ?"
+    "SELECT COALESCE(SUM(amount), 0) AS total_pengeluaran FROM expenses WHERE branch_id = ? AND status = 'active' AND expense_date >= ?"
   )
     .bind(branchId, startDate)
     .first<{ total_pengeluaran: number }>();
@@ -238,11 +240,11 @@ reportRoutes.get("/reports/export-data", requireOwner, async (c) => {
     .all<Record<string, string | number>>();
 
   const { results: expenses } = await c.env.DB.prepare(
-    `SELECT e.created_at, u.name AS kasir, e.title, e.category, e.amount, e.notes
+    `SELECT e.expense_date, e.created_at, u.name AS kasir, e.title, e.category, e.amount, e.notes
      FROM expenses e
      JOIN users u ON u.id = e.user_id
-     WHERE e.branch_id = ? AND substr(e.created_at, 1, 10) >= ?
-     ORDER BY e.id DESC`
+     WHERE e.branch_id = ? AND e.status = 'active' AND e.expense_date >= ?
+     ORDER BY e.expense_date DESC, e.id DESC`
   )
     .bind(branchId, startDate)
     .all<Record<string, string | number>>();
@@ -250,54 +252,8 @@ reportRoutes.get("/reports/export-data", requireOwner, async (c) => {
   return c.json({ range, start_date: startDate, generated_at: nowWibIso(), transactions, detail, expenses });
 });
 
-reportRoutes.get("/expenses", requireOwner, async (c) => {
-  const branchId = c.get("branchId");
-  const { results } = await c.env.DB.prepare(
-    `SELECT e.*, u.name AS user_name
-     FROM expenses e
-     JOIN users u ON u.id = e.user_id
-     WHERE e.branch_id = ?
-     ORDER BY e.id DESC
-     LIMIT 100`
-  ).bind(branchId).all();
-  return c.json({ expenses: results });
-});
-
-reportRoutes.post("/expenses", requireOwner, async (c) => {
-  const user = c.get("user");
-  const branchId = c.get("branchId");
-  const body = await c.req.json<{
-    title?: string;
-    category?: string;
-    amount?: number;
-    notes?: string;
-  }>();
-
-  const title = body.title?.trim();
-  const category = body.category?.trim() || "Operasional";
-  const amount = Number(body.amount ?? 0);
-
-  if (!title || !Number.isFinite(amount) || amount <= 0) {
-    return c.json({ error: "Judul dan nominal pengeluaran wajib diisi." }, 400);
-  }
-
-  const res = await c.env.DB.prepare(
-    "INSERT INTO expenses (branch_id, user_id, title, category, amount, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
-  )
-    .bind(branchId, user.sub, title, category, amount, body.notes?.trim() ?? "", nowWibIso())
-    .run();
-
-  return c.json({ id: res.meta.last_row_id }, 201);
-});
-
-reportRoutes.delete("/expenses/:id", requireOwner, async (c) => {
-  const id = Number(c.req.param("id"));
-  const branchId = c.get("branchId");
-  await c.env.DB.prepare("DELETE FROM expenses WHERE id = ? AND branch_id = ?")
-    .bind(id, branchId)
-    .run();
-  return c.json({ success: true });
-});
+// Endpoint /api/expenses (GET/POST/PUT/DELETE/correct) dipindahkan ke
+// src/worker/routes/expenses.ts pada Tahap 3E1 (governance pengeluaran kasir).
 
 reportRoutes.get("/settings", async (c) => {
   const branchId = c.get("branchId");

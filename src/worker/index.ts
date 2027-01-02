@@ -5,6 +5,7 @@ import { attendanceRoutes } from "./routes/attendance";
 import { authRoutes } from "./routes/auth";
 import { branchRoutes } from "./routes/branches";
 import { customerRoutes } from "./routes/customers";
+import { expenseRoutes } from "./routes/expenses";
 import { payrollRoutes } from "./routes/payroll";
 import { productRoutes } from "./routes/products";
 import { purchaseRoutes } from "./routes/purchases";
@@ -46,6 +47,7 @@ app.route("/api", supplierRoutes);
 app.route("/api", purchaseRoutes);
 app.route("/api", customerRoutes);
 app.route("/api", transactionRoutes);
+app.route("/api", expenseRoutes);
 app.route("/api", reportRoutes);
 
 export default app;
